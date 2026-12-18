@@ -1,0 +1,11 @@
+﻿import {existsSync} from 'node:fs';
+import {openStore} from './store.mjs';
+import {openPostgres} from './postgres.mjs';
+const path=process.env.DATABASE_PATH||'./data/shop.sqlite';
+if(!existsSync(path)||!process.env.SUPABASE_DB_URL) throw Error('Check DATABASE_PATH and SUPABASE_DB_URL');
+const local=openStore(path);
+const {state}=local.read();
+local.close();
+const remote=await openPostgres(process.env.SUPABASE_DB_URL,state);
+await remote.close();
+console.log('Imported',state.products.length,'products and',state.sales.length,'invoices.');
