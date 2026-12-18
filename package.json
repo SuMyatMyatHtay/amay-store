@@ -16,15 +16,19 @@
   },
   "dependencies": {
     "lucide-react": "1.31.0",
+    "papaparse": "^5.7.2",
     "postgres": "^4.3.0",
     "react": "19.2.6",
-    "react-dom": "19.2.6"
+    "react-dom": "19.2.6",
+    "read-excel-file": "^9.3.29",
+    "write-excel-file": "^4.1.18"
   },
   "devDependencies": {
+    "@types/papaparse": "^5.5.3",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
     "@vitejs/plugin-react": "6.0.2",
     "typescript": "5.9.3",
-    "vite": "8.0.13"
+    "vite": "8.4.4"
   }
 }

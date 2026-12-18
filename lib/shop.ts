@@ -1,8 +1,9 @@
+import {importRows} from "./transfer.ts";
 export type Category = {id:string; name:string; parent:string|null};
 export type Product = {id:string; code:string; name:string; category:string; unit:string; price:number; cost:number; stock:number; minimum:number; archived:boolean};
 export type Line = {productId:string; name:string; code:string; unit:string; qty:number; price:number};
 export type Customer = {id:string; name:string; phone:string; address:string};
-export type Sale = {customer?:Customer; payment?:string; paid?:number; discount?:number; delivery?:boolean; location?:string; salesperson?:string; reference?:string;id:string; number:number; date:string; created:string; updated:string; lines:Line[]; total:number; note:string; cancelled:boolean};
+export type Sale = {sourceNo?:string;customer?:Customer; payment?:string; paid?:number; received?:number; discount?:number; delivery?:boolean; location?:string; salesperson?:string; reference?:string;id:string; number:number; date:string; created:string; updated:string; lines:Line[]; total:number; note:string; cancelled:boolean};
 export type Movement = {id:string; productId:string; name:string; code:string; qty:number; balance:number; time:string; kind:"initial"|"restock"|"adjust"|"sale"|"return"; note:string};
 export type State = {customers:Customer[]; categories:Category[]; products:Product[]; sales:Sale[]; movements:Movement[]; nextCode:number; nextSale:number};
 export type Snapshot = {revision:number; state:State};
@@ -26,7 +27,7 @@ export const count=(n:number)=>n.toLocaleString("en-US");
 export const categoryLabel=(s:State, id:string)=>{const c=s.categories.find(c=>c.id===id);if(!c)return "အခြား";const p=s.categories.find(x=>x.id===c.parent);return p?p.name+" / "+c.name:c.name;};
 export const inCategory=(s:State,p:Product,cat:string)=>cat==="all"||p.category===cat||s.categories.some(c=>c.id===p.category&&c.parent===cat);
 export const saleTotal=(lines:Line[])=>lines.reduce((a,l)=>a+l.price*l.qty,0);
-const str=(v:unknown, label:string, max=150, optional=false)=>{if(typeof v!=="string")throw new Error(label+" မှန်ကန်စွာ ဖြည့်ပါ။");const t=v.trim();if((!optional&&!t)||t.length>max)throw new Error(label+" မှန်ကန်စွာ ဖြည့်ပါ။");return t;};
+const str=(v:unknown, label:string, max=150, optional=false)=>{if(typeof v!=="string"||v.includes("\0")||/[\uD800-\uDFFF]/u.test(v))throw new Error(label+" မှန်ကန်စွာ ဖြည့်ပါ။");const t=v.trim();if((!optional&&!t)||t.length>max)throw new Error(label+" မှန်ကန်စွာ ဖြည့်ပါ။");return t;};
 const num=(v:unknown,label:string,min=0,max=1000000000)=>{if(typeof v!=="number"||!Number.isSafeInteger(v)||v<min||v>max)throw new Error(label+" မှန်ကန်စွာ ဖြည့်ပါ။");return v;};
 export function applyAction(state:State, action:any, time=new Date().toISOString()):State{
   const s:State=structuredClone(state);
@@ -41,6 +42,7 @@ export function applyAction(state:State, action:any, time=new Date().toISOString
     if(qty!==0)s.movements.unshift({id:id(),productId:p.id,name:p.name,code:p.code,qty,balance:p.stock,time,kind,note});
   };
   switch(action.type){
+    case "import": importRows(s,action.kind,action.rows,time,today());break;
     case "category": {
       const name=str(action.name,"အမျိုးအစားအမည်");
       const existing=action.id?category(action.id):null;
@@ -85,8 +87,8 @@ export function applyAction(state:State, action:any, time=new Date().toISOString
     }
     case "sale":{
       if(!Array.isArray(action.lines)||action.lines.length===0||action.lines.length>500)fail("ရောင်းမည့်ပစ္စည်း ရွေးပါ။");
-      const date=str(action.date,"ရက်စွဲ",10);if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||date>today())fail("ရက်စွဲ မှန်ကန်စွာ ရွေးပါ။");
-      const old=action.id?s.sales.find(x=>x.id===action.id&&!x.cancelled)||fail("အရောင်းစာရင်း မတွေ့ပါ။"):null;
+      const date=str(action.date,"ရက်စွဲ",10);if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date||date>today())fail("ရက်စွဲ မှန်ကန်စွာ ရွေးပါ။");
+      const old=action.id?s.sales.find(x=>x.id===action.id&&!x.cancelled&&!x.sourceNo)||fail("အရောင်းစာရင်း မတွေ့ပါ။"):null;
       const number=old?old.number:s.nextSale++;
       if(old){for(const l of old.lines)move(product(l.productId),l.qty,"return",saleNo(number)+" ပြင်ဆင်ခြင်း");}
       const seen=new Set<string>();
@@ -101,11 +103,16 @@ export function applyAction(state:State, action:any, time=new Date().toISOString
       });
       for(const p of s.products)if(p.archived&&p.stock>0)p.archived=false;
       const subtotal=saleTotal(lines);
+      if(!Number.isSafeInteger(subtotal))fail("Invalid subtotal");
       const discount=num(action.discount??0,"Discount",0,subtotal);
       const total=subtotal-discount;
-      const paid=num(action.paid??total,"Paid",0,total);
+
       const payment=str(action.payment??"Cash","Payment",30);
       if(!["Cash","COD","Transfer","Credit"].includes(payment))fail("Invalid payment method");
+      const received=action.received==null?undefined:num(action.received,"Cash received",0,Number.MAX_SAFE_INTEGER);
+      if(received!==undefined&&payment!=="Cash")fail("Only cash payments allow change.");
+      const paid=received===undefined?num(action.paid??total,"Paid",0,total):Math.min(received,total);
+      if(action.paid!=null&&action.paid!==paid)fail("Check payment amount.");
       let customer:Customer|undefined;
       if(action.customerId==="new"){
         customer={id:id(),name:str(action.customerName,"Customer"),phone:str(action.phone??"","Phone",40,true),address:str(action.address??"","Address",300,true)};
@@ -114,7 +121,7 @@ export function applyAction(state:State, action:any, time=new Date().toISOString
         customer=s.customers.find(c=>c.id===action.customerId)??fail("Unknown customer");
       }
       if(!customer&&(paid<total||action.delivery))fail("Choose a customer for credit or delivery.");
-      const details={customer:customer&&{...customer},paid,discount,payment,delivery:!!action.delivery,
+      const details={customer:customer&&{...customer},paid,received,discount,payment,delivery:!!action.delivery,
         location:str(action.location??"Main store","Location",80),
         salesperson:str(action.salesperson??"","Salesperson",80,true),reference:str(action.reference??"","Reference",80,true)};
       if(!Number.isSafeInteger(total))fail("စုစုပေါင်း ငွေပမာဏ မမှန်ပါ။");
@@ -124,7 +131,7 @@ export function applyAction(state:State, action:any, time=new Date().toISOString
       break;
     }
     case "cancelSale":{
-      const sale=s.sales.find(x=>x.id===action.id&&!x.cancelled)||fail("အရောင်းစာရင်း မတွေ့ပါ။");
+      const sale=s.sales.find(x=>x.id===action.id&&!x.cancelled&&!x.sourceNo)||fail("အရောင်းစာရင်း မတွေ့ပါ။");
       for(const l of sale.lines){const p=product(l.productId);p.archived=false;move(p,l.qty,"return",saleNo(sale.number)+" ပယ်ဖျက်ခြင်း");}
       sale.cancelled=true;sale.updated=time;break;
     }

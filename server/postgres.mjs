@@ -1,11 +1,63 @@
 ﻿import postgres from 'postgres';
 import {initialState,applyAction} from '../lib/shop.ts';
+import {readFileSync} from 'node:fs';
+import {rootCertificates} from 'node:tls';
 
 const groups=['customers','products','categories','sales','movements'];
 
+const schemaFile=readFileSync(new URL('../supabase-setup.sql',import.meta.url),'utf8');
+const schema=schemaFile.split('begin;')[1]?.split('-- Standalone seed.')[0];
+if(!schema?.includes('end $migration$;')) throw Error('Missing catalog migration');
+
+// Only these identifiers may appear in generated SQL. Row values are always bound parameters.
+const catalogColumns={
+  categories:['id','name','position'],
+  subcategories:['id','name','category_id','position'],
+  products:['id','code','name','category_id','subcategory_id','unit','cost','price','stock','minimum','archived','position']
+};
+function catalog(state){
+  const categories=[],subcategories=[],products=[];
+  const parent=new Map(state.categories.map(c=>[c.id,c.parent]));
+  state.categories.forEach(({id,name,parent},position)=>{
+    if(parent) subcategories.push({id,name,category_id:parent,position});
+    else categories.push({id,name,position});
+  });
+  state.products.forEach(({category,...product},position)=>{
+    const root=parent.get(category);
+    products.push({...product,category_id:root??category,subcategory_id:root?category:null,position});
+  });
+  return {categories,subcategories,products};
+}
+
+async function persistCatalog(tx,state,previous){
+  const next=catalog(state),before=previous?catalog(previous):{};
+  const deletes=[];
+  // Write parents before children. A category can move between levels.
+  for(const [table,columns] of Object.entries(catalogColumns)){
+    const rows=next[table];
+    const old=new Map(before[table]?.map(row=>[row.id,JSON.stringify(row)]));
+    const changed=rows.filter(row=>{
+      const different=old.get(row.id)!==JSON.stringify(row);
+      old.delete(row.id);
+      return different;
+    });
+    if(old.size)deletes.unshift({table,ids:[...old.keys()]});
+    if(!changed.length)continue;
+    const assignments=columns.filter(k=>k!=='id').map(k=>tx`${tx(k)}=excluded.${tx(k)}`);
+    const updates=assignments.reduce((a,b)=>tx`${a},${b}`);
+    for(let i=0;i<changed.length;i+=1000){
+      await tx`insert into amay.${tx(table)} ${tx(changed.slice(i,i+1000),columns)}
+        on conflict(id) do update set ${updates}`;
+    }
+  }
+  for(const {table,ids} of deletes){
+    await tx`delete from amay.${tx(table)} where id=any(${ids}::text[])`;
+  }
+}
 async function persist(tx,state,previous) {
+  await persistCatalog(tx,state,previous);
   const changes=[], removed=[];
-  for(const group of groups){
+  for(const group of ["customers","sales","movements"]){
     const old=new Map(previous?.[group].map(row=>[row.id,JSON.stringify(row)]));
     for(const row of state[group]){
       if(old.get(row.id)!==JSON.stringify(row)) changes.push({bucket:group,body:row});
@@ -21,13 +73,20 @@ async function persist(tx,state,previous) {
 }
 
 export async function openPostgres(url,seed) {
-  const sql=postgres(url,{ssl:{rejectUnauthorized:true},prepare:false,max:4,connect_timeout:12});
+  const ssl={rejectUnauthorized:true};
+  if(new URL(url).hostname.endsWith('.pooler.supabase.com')){
+    // Trust Supabase's private CA only on pooler connections.
+    ssl.ca=[...rootCertificates,readFileSync(new URL('./supabase-root-2021.crt',import.meta.url),'utf8')];
+  }
+  const sql=postgres(url,{ssl,prepare:false,max:4,connect_timeout:12});
+  return initializeStore(sql,seed);
+}
+
+export async function initializeStore(sql,seed){
   try {
     await sql.begin(async tx=>{
-      await tx`create schema if not exists amay`;
-      await tx`revoke all on schema amay from public`;
-      await tx`create table if not exists amay.shop(singleton boolean primary key check(singleton),revision integer not null,code integer not null,sale integer not null)`;
-      await tx`create table if not exists amay.records(bucket text,id text,body jsonb not null,seq bigserial,primary key(bucket,id))`;
+      // Fixed, repository-owned DDL only. No URL, request or shop data enters the script.
+      await tx.unsafe(schema).simple();
       const state=seed??initialState();
       const inserted=await tx`insert into amay.shop values(true,0,${state.nextCode},${state.nextSale}) on conflict do nothing returning singleton`;
       if(inserted.length) await persist(tx,state);
@@ -37,7 +96,7 @@ export async function openPostgres(url,seed) {
   async function read(tx,write=false){
     const [row]=write?await tx`select * from amay.shop for update`:await tx`select * from amay.shop for share`;
     const state={nextCode:row.code,nextSale:row.sale,...Object.fromEntries(groups.map(g=>[g,[]]))};
-    for(const r of await tx`select bucket,body from amay.records order by seq`) state[r.bucket].push(r.body);
+    for(const r of await tx`select bucket,body from (select bucket,body,seq from amay.records union all select bucket,body,position from amay.catalog_items) items order by seq`) state[r.bucket].push(r.body);
     state.sales.sort((a,b)=>b.number-a.number);
     state.movements.sort((a,b)=>b.time.localeCompare(a.time));
     return {revision:row.revision,state};
