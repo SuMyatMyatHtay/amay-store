@@ -1,8 +1,8 @@
 import { openPostgres } from './postgres.mjs';
-import {validRequest,rateLimit,setHeaders} from './security.mjs';
+import {createApi} from './api.mjs';
+import {setHeaders} from './security.mjs';
 import http from 'node:http';
 import {isIP} from 'node:net';
-import { createHash, timingSafeEqual } from 'node:crypto';
 import { createReadStream, existsSync, statSync, realpathSync } from 'node:fs';
 import { resolve, extname, sep } from 'node:path';
 import { openStore } from './store.mjs';
@@ -26,29 +26,15 @@ if(!local&&!publicOrigin)throw Error('Use a loopback HOST or configure PUBLIC_OR
 if(publicOrigin&&password.length<12)throw Error('Set SHOP_PASSWORD before enabling a public origin.');
 const dist=realpathSync('dist');
 if (!existsSync(resolve(dist,'index.html'))) throw new Error('Run npm run build before npm start.');
-const store=process.env.SUPABASE_DB_URL ? await openPostgres(process.env.SUPABASE_DB_URL) : openStore(process.env.DATABASE_PATH || './data/shop.sqlite');
-const hash=value=>createHash('sha256').update(value).digest();
-const expected=hash(username+':'+password);
-function allowed(req) {
-  if (!password) return true;
-  const header=req.headers.authorization || '';
-  if (!header.startsWith('Basic ')) return false;
-  const decoded=Buffer.from(header.slice(6),'base64');
-  return timingSafeEqual(hash(decoded),expected);
-}
+let store;
+const api=createApi({username,password,requireLogin:!local||!!publicOrigin||!!process.env.SUPABASE_DB_URL});
 function sendJson(res,status,data) {
   res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});
   res.end(JSON.stringify(data));
 }
-const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.ttf':'font/ttf','.txt':'text/plain; charset=utf-8','.png':'image/png','.json':'application/json; charset=utf-8'};
-const failedLogins=rateLimit(10);
-const requests=rateLimit(240);
-const writes=rateLimit(90);
-function slowDown(res,seconds){
-  res.setHeader('Retry-After',seconds);
-  return sendJson(res,429,{error:'Too many requests. Try again shortly.'});
-}
-let activeWrites=0;
+// The static sign-in shell is public. Private data is only served by the API.
+const installFiles=new Set(['/manifest.webmanifest','/shop-180.png','/shop-192.png','/shop-512.png','/favicon.svg','/sw.js']);
+const types={'.webmanifest':'application/manifest+json; charset=utf-8','.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.ttf':'font/ttf','.txt':'text/plain; charset=utf-8','.png':'image/png','.json':'application/json; charset=utf-8'};
 const server=http.createServer({headersTimeout:10000,requestTimeout:30000,keepAliveTimeout:5000,maxHeaderSize:16384},async(req,res)=>{
   setHeaders(res);
   try {
@@ -59,55 +45,13 @@ const server=http.createServer({headersTimeout:10000,requestTimeout:30000,keepAl
     if(!viaProxy&&!(loopback&&localHosts.has(hostHeader)))return sendJson(res,403,{error:'Unexpected host'});
     if(viaProxy)res.setHeader('Strict-Transport-Security','max-age=31536000');
     const origin=viaProxy?publicOrigin.origin:'http://'+hostHeader;
-    const wait=requests(client);
-    if(wait)return slowDown(res,wait);
     if(!req.url.startsWith('/')||req.url.startsWith('//'))return sendJson(res,400,{error:'Invalid URL'});
     let path;
     try{path=decodeURIComponent(req.url.split('?')[0])}catch{return sendJson(res,400,{error:'Invalid URL'})}
-    if(path==='/api/shop'){
-      const source=req.headers['sec-fetch-site'];
-      if((source&&source!=='same-origin'&&source!=='none')||
-        (req.headers.origin!==undefined&&req.headers.origin!==origin)){
-        return sendJson(res,403,{error:'Same-origin requests only'});
-      }
-    }
-    const blocked=failedLogins(client,Date.now(),false);
-    if(blocked)return slowDown(res,blocked);
-    if (!allowed(req)) {
-      if(req.headers.authorization)failedLogins(client);
-      res.writeHead(401,{'WWW-Authenticate':'Basic realm="Amay Shop", charset="UTF-8"','Cache-Control':'no-store'});
-      return res.end('Authentication required.');
-    }
-
-    if (path==='/api/shop') {
-      if (req.method==='GET') return sendJson(res,200,await store.read());
-      if (req.method!=='POST') return sendJson(res,405,{error:'လုပ်ဆောင်ချက် မမှန်ပါ။'});
-      const retry=writes(client);
-      if(retry)return slowDown(res,retry);
-      if (req.headers['content-type']?.split(';')[0].trim().toLowerCase()!=='application/json'||req.headers['content-encoding']) {
-        return sendJson(res,403,{error:'တောင်းဆိုမှု မမှန်ပါ။'});
-      }
-      if(activeWrites>=4)return slowDown(res,2);
-      activeWrites++;
-      try {
-        const limit=12*1024*1024;
-        if(Number(req.headers['content-length'])>limit)return sendJson(res,413,{error:'Request too large'});
-        let size=0, chunks=[];
-        for await (const chunk of req) {
-          size+=chunk.length;
-          if (size>limit) return sendJson(res,413,{error:'အချက်အလက်များလွန်းပါသည်။'});
-          chunks.push(chunk);
-        }
-        let data;
-        try {data=JSON.parse(Buffer.concat(chunks).toString('utf8'));} catch {return sendJson(res,400,{error:'အချက်အလက် မမှန်ပါ။'});}
-        if(size>512*1024&&data?.action?.type!=='import')return sendJson(res,413,{error:'Request too large'});
-        if(!validRequest(data))return sendJson(res,400,{error:'Invalid shop request'});
-        const result=await store.update(data.revision,data.action);
-        return sendJson(res,result.status,result.body);
-      }finally{activeWrites--}
-    }
+    if(path==='/api/shop'||path==='/api/session')return await api(req,res,{path,origin,client,store});
+    const installFile=installFiles.has(path);
     if (!['GET','HEAD'].includes(req.method)) return sendJson(res,405,{error:'Method not allowed'});
-    if(!/^\/(?:index\.html|favicon\.svg|FONT-LICENSE\.txt|myanmar-(?:regular|bold)\.ttf|assets\/[a-zA-Z0-9_-]+\.(?:js|css|png|svg))?$/.test(path)){
+    if(!installFile&&!/^\/(?:index\.html|favicon\.svg|FONT-LICENSE\.txt|myanmar-(?:regular|bold)\.ttf|assets\/[a-zA-Z0-9_-]+\.(?:js|css|png|svg))?$/.test(path)){
       return sendJson(res,404,{error:'Not found'});
     }
     const file=resolve(dist,'.'+(path==='/'?'/index.html':path));
@@ -124,5 +68,27 @@ const server=http.createServer({headersTimeout:10000,requestTimeout:30000,keepAl
 });
 server.maxConnections=128;
 server.setTimeout(30000);
-server.listen(port,host,()=>console.log('Amay Shop is running at http://'+(host==='::1'?'[::1]':host)+':'+port));
+const address='http://'+(host==='::1'?'[::1]':host)+':'+port;
+// Reserve the port before opening a database connection or running migrations.
+try {
+  await new Promise((resolve,reject)=>{
+    server.once('error',reject);
+    server.listen(port,host,()=>{
+      server.off('error',reject);
+      resolve();
+    });
+  });
+} catch(error) {
+  if(error.code!=='EADDRINUSE')throw error;
+  console.error('Port '+port+' is already in use. If Amay Shop is running, open '+(publicOrigin?.origin??address)+'.');
+  console.error('To restart, stop the existing server first. Only one server can use this port.');
+  process.exit(1);
+}
+try {
+  store=process.env.SUPABASE_DB_URL ? await openPostgres(process.env.SUPABASE_DB_URL) : openStore(process.env.DATABASE_PATH || './data/shop.sqlite');
+} catch(error) {
+  server.close();
+  throw error;
+}
+console.log('Amay Shop is running at '+(publicOrigin?.origin??address));
 for(const signal of ['SIGINT','SIGTERM']) process.on(signal,()=>server.close(async()=>{await store.close();process.exit(0);}));

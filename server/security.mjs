@@ -69,5 +69,5 @@ export function setHeaders(res){
   res.setHeader('Cross-Origin-Resource-Policy','same-origin');
   res.setHeader('Cross-Origin-Opener-Policy','same-origin');
   res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=(), payment=()');
-  res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'");
+  res.setHeader('Content-Security-Policy',"default-src 'none'; manifest-src 'self'; worker-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'");
 }

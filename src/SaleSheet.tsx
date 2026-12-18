@@ -65,13 +65,13 @@ export function SaleSheet({state,cart,number,editing,busy,voucher,setVoucher,dat
  <tbody>{cart.map((l,i)=>{
  const max=available(l.productId),bad=l.qty<1||l.qty>max;
  return <tr key={l.productId}><td>{i+1}</td><td>{l.code}</td><td>{l.name}<small className={bad?"danger-text":""}>လက်ကျန် {count(max)} {l.unit}</small></td>
- <td><input ref={el=>{if(el)quantities.current.set(l.productId,el);else quantities.current.delete(l.productId)}} aria-label={'Qty '+(i+1)} aria-invalid={bad} type="number" min={1} max={max} value={l.qty||""} onFocus={e=>e.target.select()} onChange={e=>update(l.productId,"qty",Number(e.target.value))} onKeyDown={e=>{if(e.key==="Enter"&&!bad)next()}}/></td>
- <td>{l.unit}</td><td><input aria-label={'Price '+(i+1)} type="number" min={0} value={Number.isFinite(l.price)?l.price:""} onFocus={e=>e.target.select()} onChange={e=>update(l.productId,"price",e.target.valueAsNumber)} onKeyDown={e=>{if(e.key==="Enter"&&Number.isFinite(l.price))next()}}/></td>
+ <td><input ref={el=>{if(el)quantities.current.set(l.productId,el);else quantities.current.delete(l.productId)}} aria-label={'Qty '+(i+1)} aria-invalid={bad} type="number" inputMode="numeric" min={1} max={max} value={l.qty||""} onFocus={e=>e.target.select()} onChange={e=>update(l.productId,"qty",Number(e.target.value))} onKeyDown={e=>{if(e.key==="Enter"&&!bad)next()}}/></td>
+ <td>{l.unit}</td><td><input aria-label={'Price '+(i+1)} type="number" inputMode="numeric" min={0} value={Number.isFinite(l.price)?l.price:""} onFocus={e=>e.target.select()} onChange={e=>update(l.productId,"price",e.target.valueAsNumber)} onKeyDown={e=>{if(e.key==="Enter"&&Number.isFinite(l.price))next()}}/></td>
  <td><b>{Number.isFinite(l.price)?count(l.qty*l.price):"—"}</b></td>
  <td><button className="icon-button danger-text" aria-label={'Remove '+l.name} onClick={()=>remove(l.productId)}><Trash2 size={17}/></button></td></tr>
  })}
  <tr className="entry"><td>{cart.length+1}</td><td colSpan={2}>
- <input autoFocus ref={search} role="combobox" aria-label="Product code or name" aria-controls="product-list" aria-expanded={show} aria-activedescendant={show&&selected?"option-"+selected.id:undefined} autoComplete="off" placeholder="ကုဒ် သို့မဟုတ် ပစ္စည်းအမည် ရိုက်ပါ" value={term}
+ <input autoFocus={!matchMedia("(pointer: coarse)").matches} ref={search} role="combobox" aria-label="Product code or name" aria-controls="product-list" aria-expanded={show} aria-activedescendant={show&&selected?"option-"+selected.id:undefined} autoComplete="off" placeholder="ကုဒ် သို့မဟုတ် ပစ္စည်းအမည် ရိုက်ပါ" value={term}
  onChange={e=>{setTerm(e.target.value);setActive(0);setShow(true)}} onClick={()=>setShow(true)} onFocus={()=>setShow(!!key)} onBlur={()=>setShow(false)}
  onKeyDown={e=>{
  if(e.nativeEvent.isComposing)return;

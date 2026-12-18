@@ -6,7 +6,7 @@ Run locally with SQLite or connect the Node.js server to PostgreSQL on Supabase.
 
 ![Burmese sale invoice with three sample products, a 9,500 MMK total and 500 MMK in change](docs/sale-invoice.png)
 
-[Quick start](#quick-start) · [Daily use](#daily-use) · [Spreadsheet imports](#spreadsheet-imports) · [Supabase](#supabase) · [Deployment](#deployment) · [Development](#development)
+[Quick start](#quick-start) · [Install the app](#install-the-app) · [Daily use](#daily-use) · [Spreadsheet imports](#spreadsheet-imports) · [Supabase](#supabase) · [Deployment](#deployment) · [Development](#development)
 
 ## Quick start
 
@@ -24,6 +24,17 @@ Open [http://127.0.0.1:3000](http://127.0.0.1:3000). No configuration is needed 
 To try a sale, add a product under **ကုန်ပစ္စည်းများ** with a selling price and opening stock. Open **အရောင်းသွင်းရန်**, type its name, and press **Enter**.
 
 Press **Ctrl+C** to stop the server. Use `npm start` to reopen an existing build. After changing the interface, run `npm run dev` again to rebuild and start the server.
+
+## Install the app
+
+Amay Shop can open in its own window with a taskbar or Home Screen icon. Use a regular browser window for installation.
+
+- **Windows** — Open the shop in Microsoft Edge and select **Install app** in the top bar. If prompted, confirm the installation and pin it to the taskbar.
+- **iPad** — Open the shop's HTTPS address in Safari, tap **Share → Add to Home Screen**, enable **Open as Web App** if shown, then tap **Add**. Use the menu at the top left to switch screens in portrait mode.
+
+The address `127.0.0.1` always refers to the device you're holding. It only works on a computer running the Node server. To use a laptop and iPad together, first [deploy the server over HTTPS](#deployment) and install from the same HTTPS address on both devices. Keep the database URL on the server.
+
+Installation adds a launcher. The server still needs to be reachable for sales and inventory changes. When the connection drops, keep the page open, reconnect and check sales history before retrying a payment. The service worker provides an offline notice and does not cache business data or queue sales.
 
 ## Daily use
 
@@ -74,7 +85,7 @@ Use **Import** or **Export** on Products and Sales History. Download an Excel te
 
 ## Supabase
 
-The browser calls the Node.js API at `/api/shop`. Only the server needs the PostgreSQL connection string.
+The browser calls the Node.js API at `/api/shop`. Only the server needs the PostgreSQL connection string. Set `SHOP_USER` and a unique `SHOP_PASSWORD` of at least 12 characters before using Supabase.
 
 1. In Supabase, open **Connect** and copy the **Session pooler** URI on port 5432. This option works on IPv4 networks.
 2. Replace the password placeholder with the URL-encoded database password. Set `SUPABASE_DB_URL` in a local `.env` file or your host's secret settings.
@@ -112,10 +123,30 @@ In the Supabase Table Editor, select the **amay** schema.
 | `products` | Product codes, names, category links, units, prices, stock, reorder levels and archive status |
 | `records` | Customers, invoices with line items, and stock movements stored as JSONB |
 | `shop` | Product and invoice counters and the revision used to detect conflicting edits |
+| `web_sessions` | Hashed session identifiers and expiration times |
+| `login_limits` | Sign-in attempt counts by hashed network address |
 
 The `catalog_items` view combines the three catalog tables for the app. When upgrading an older Supabase shop, back up the database and stop all app servers first. Startup migrates the old catalog rows and checks their contents before removing the redundant copies.
 
 ## Deployment
+
+### Shared shop sign-in
+
+The shop uses one username and password. Everyone with the shared credentials has full access. Supabase stores shop data and sessions. No Supabase Auth users or browser API keys are required.
+
+Select **Remember me** only on a trusted device. It keeps you signed in for up to 30 days. Otherwise the browser gets a session cookie with a 12-hour server limit. Signing out revokes that device's session. Changing the shop password invalidates existing sessions after restart or redeployment.
+
+### Vercel via GitHub
+
+1. Start the updated app locally against Supabase once or run [supabase-setup.sql](supabase-setup.sql) in the Supabase SQL Editor. The hosted functions expect the tables to exist.
+2. Push the project including `api/`, `server/`, `lib/`, `public/`, `supabase-setup.sql` and `vercel.json`. Keep `.env` and `data/` private.
+3. [Import the GitHub repository into Vercel](https://vercel.com/new). Use the repository root, the Vite preset and Node.js 24.x. The build command is `npm run build` and the output directory is `dist`.
+4. Add `SUPABASE_DB_URL`, `SHOP_USER` and `SHOP_PASSWORD` as **Production** environment variables. Keep production secrets out of previews. Leave `HOST`, `PORT`, `PUBLIC_ORIGIN` and `TRUSTED_PROXY_IP` unset on Vercel.
+5. Deploy and open the production HTTPS address in a private browser window. Check that the login page appears and that `/api/shop` returns 401 before sign-in. Sign in on both devices, verify the inventory and install from that same URL.
+
+Vercel runs two API functions with shared PostgreSQL storage. [Function size limits](https://vercel.com/docs/functions/limitations) apply to imports and shop snapshots. Use small import batches and monitor the full shop response size as sales history grows.
+
+### Standalone Node.js hosting
 
 Use a Node.js host with HTTPS. GitHub Pages cannot run the API. Install and build with `npm ci && npm run build`, then start with `npm start`.
 
@@ -132,12 +163,12 @@ Use a Node.js host with HTTPS. GitHub Pages cannot run the API. Install and buil
 
 **Access and backups**
 
-- The app uses one shared HTTP Basic login. Everyone with access can view and edit shop records. For remote access, set `SHOP_PASSWORD`, `PUBLIC_ORIGIN` and `TRUSTED_PROXY_IP`. Terminate TLS at the proxy, preserve the public Host, overwrite X-Forwarded-Proto with https, and firewall the Node port from the public network. Prefer a proxy on the same machine with Node listening on 127.0.0.1. Never send Basic credentials over an unencrypted network.
-- After 10 failed login attempts, the server blocks that connection address for the rest of the one-minute window. Limits are in memory and shared by users behind a proxy. Configure per-client throttling at the proxy too.
-- The Supabase setup requires PostgreSQL 15 or newer. It enables row-level security on all five tables and denies direct browser access. The server connects as the schema owner, which bypasses row policies. Protect its database credentials and restrict database network access.
+- For a self-hosted HTTPS reverse proxy, set `SHOP_PASSWORD`, `PUBLIC_ORIGIN` and `TRUSTED_PROXY_IP`. Preserve the public Host, overwrite X-Forwarded-Proto with https, and firewall the Node port from the public network.
+- The PostgreSQL store limits sign-in attempts to 10 per network address per minute. Configure per-client throttling at your reverse proxy too.
+- The Supabase setup requires PostgreSQL 15 or newer. It enables row-level security on all seven tables and denies direct browser access. The server connects as the schema owner, which bypasses row policies. Protect its database credentials and restrict database network access.
 - Keep `.env`, database files, backups and customer exports out of Git. Never expose the database URL through a `VITE_` variable.
 - For SQLite, stop the server before copying the database and any accompanying `-wal` and `-shm` files. For Supabase, configure database backups. Spreadsheet exports cover only part of the shop data.
-- Refresh to see changes made on another device. If the app detects a conflicting edit, review the latest data before retrying.
+- Active screens check for changes every 30 seconds and on focus. An open form or sale draft pauses automatic replacement. Review any conflicting edits before retrying.
 
 ## Development
 

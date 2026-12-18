@@ -13,7 +13,7 @@ export function InvoiceFields({state,value:v,set}:{state:State;value:ReturnType<
  const customer=state.customers.find(c=>c.id===v.customerId);
  const outstanding=customer?state.sales.reduce((sum,s)=>sum+(!s.cancelled&&s.customer?.id===customer.id?s.total-(s.paid??s.total):0),0):0;
  function field(key:Exclude<keyof typeof v,"delivery">,label:string,numeric=false){
-  return <label className="field">{label}<input type={numeric?"number":"text"} min={0} value={v[key]} onChange={e=>set({...v,[key]:e.target.value})}/></label>
+  return <label className="field">{label}<input type={numeric?"number":"text"} inputMode={numeric?"numeric":undefined} min={0} value={v[key]} onChange={e=>set({...v,[key]:e.target.value})}/></label>
  }
  return <>
  <label className="field">ဝယ်သူ · Customer<select value={v.customerId} onChange={e=>set({...v,customerId:e.target.value})}>

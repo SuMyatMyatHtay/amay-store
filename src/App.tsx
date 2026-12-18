@@ -1,9 +1,10 @@
+import {InstallApp} from "./InstallApp";
 import {Transfer,inventoryRows,salesRows} from "./Transfer";
 import {SaleSheet} from "./SaleSheet";
 import {draft,Invoice,status,paymentAmount} from "./Invoice";
 "use client";
 import {useEffect,useState,type ReactNode} from "react";
-import {Store,LayoutDashboard,ShoppingCart,Package,PackagePlus,ReceiptText,FolderTree,Plus,Search,Pencil,ChevronDown,ChevronRight,Minus,Trash2,X,CheckCircle2,AlertCircle,Download,RefreshCw,Boxes,Wallet,CalendarDays,Tag,History,Filter,Menu,ArrowDownToLine,Archive,Check,ShoppingBag} from "lucide-react";
+import {LogOut,Store,LayoutDashboard,ShoppingCart,Package,PackagePlus,ReceiptText,FolderTree,Plus,Search,Pencil,ChevronDown,ChevronRight,Minus,Trash2,X,CheckCircle2,AlertCircle,Download,RefreshCw,Boxes,Wallet,CalendarDays,Tag,History,Filter,Menu,ArrowDownToLine,Archive,Check,ShoppingBag} from "lucide-react";
 import {type State,type Snapshot,type Product,type Category,type Sale,type Line,initialState,money,count,today,displayDate,saleNo,categoryLabel,inCategory,saleTotal} from "../lib/shop";
 
 type View="home"|"sale"|"products"|"stock"|"history"|"categories";
@@ -21,23 +22,56 @@ function CategoryOptions({state,all=false}:{state:State;all?:boolean}){return <>
 function StockBadge({p}:{p:Product}){return <span className={'stock-badge '+(p.archived?"neutral":p.stock===0?"red":p.stock<=p.minimum?"amber":"green")}>{p.archived?"ပိတ်ထားသည်":p.stock===0?"ကုန်ပြီ":p.stock<=p.minimum?"လက်ကျန်နည်း":"လက်ကျန်ရှိ"}</span>}
 function Modal({title,onClose,children,wide=false}:{title:string;onClose:()=>void;children:ReactNode;wide?:boolean}){useEffect(()=>{const f=(e:KeyboardEvent)=>{if(e.key==="Escape")onClose()};document.addEventListener("keydown",f);return()=>document.removeEventListener("keydown",f)},[onClose]);return <div className="modal-overlay" onMouseDown={e=>{if(e.target===e.currentTarget)onClose()}}><section className={'modal '+(wide?"wide":"")} role="dialog" aria-modal="true" aria-label={title}><div className="modal-header"><h2>{title}</h2><button className="icon-button" onClick={onClose} aria-label="ပိတ်ရန်"><X size={23}/></button></div>{children}</section></div>}
 function Footer({busy,onClose,label="သိမ်းဆည်းရန်",danger=false}:{busy:boolean;onClose:()=>void;label?:string;danger?:boolean}){return <div className="modal-footer"><button type="button" className="btn secondary" disabled={busy} onClick={onClose}>မလုပ်တော့ပါ</button><button className={'btn '+(danger?"danger":"primary")} type="submit" disabled={busy}>{busy?"သိမ်းနေပါသည်…":label}</button></div>}
-export default function Shop(){
+export default function Shop({username,logout,expired}:{username?:string|null;logout:()=>void;expired:()=>void}){
+ const [offline,setOffline]=useState(!navigator.onLine);
+ useEffect(()=>{
+  const sync=()=>setOffline(!navigator.onLine);
+  window.addEventListener("online",sync);
+  window.addEventListener("offline",sync);
+  return ()=>{window.removeEventListener("online",sync);window.removeEventListener("offline",sync)};
+ },[]);
  const [snapshot,setSnapshot]=useState<Snapshot|null>(null),[loading,setLoading]=useState(true),[loadError,setLoadError]=useState(""),[busy,setBusy]=useState(false),[toast,setToast]=useState(""),[error,setError]=useState(""),[view,setView]=useState<View>("home"),[modal,setModal]=useState<ModalState>(null),[menu,setMenu]=useState(false);
  const [query,setQuery]=useState(""),[cat,setCat]=useState("all"),[stockFilter,setStockFilter]=useState("all"),[expanded,setExpanded]=useState<string[]>(["soap"]),[cart,setCart]=useState<Line[]>([]),[saleDate,setSaleDate]=useState(today),[saleNote,setSaleNote]=useState(""),[editSale,setEditSale]=useState<Sale|null>(null),[customerFilter,setCustomerFilter]=useState(""),[historyDate,setHistoryDate]=useState(""),[movementKind,setMovementKind]=useState("all");
  const [voucher,setVoucher]=useState(()=>draft());
  const state=snapshot?.state??initialState();
  const active=state.products.filter(p=>!p.archived), sales=state.sales.filter(s=>!s.cancelled), todaySales=sales.filter(s=>s.date===today()), low=active.filter(p=>p.stock<=p.minimum);
  const selected=state.products.filter(p=>!p.archived||stockFilter==="archived").filter(p=>inCategory(state,p,cat)).filter(p=>(p.name+" "+p.code+" "+categoryLabel(state,p.category)).toLowerCase().includes(query.toLowerCase().trim())).filter(p=>stockFilter==="archived"?p.archived:stockFilter==="low"?p.stock<=p.minimum:!p.archived);
- async function load(){setLoading(true);setLoadError("");try{const r=await fetch("/api/shop",{cache:"no-store"});const d:any=await r.json();if(!r.ok)throw Error(d.error);setSnapshot(d)}catch{setLoadError("စာရင်းများ ဖွင့်၍မရပါ။ အင်တာနက်စစ်ပြီး ထပ်ကြိုးစားပါ။")}finally{setLoading(false)}}
+ async function load(){setLoading(true);setLoadError("");try{const r=await fetch("/api/shop",{cache:"no-store"});if(r.status===401){expired();return}const d:any=await r.json();if(!r.ok)throw Error(d.error);setSnapshot(d)}catch{setLoadError("စာရင်းများ ဖွင့်၍မရပါ။ အင်တာနက်စစ်ပြီး ထပ်ကြိုးစားပါ။")}finally{setLoading(false)}}
  useEffect(()=>{load()},[]);
+ // Never advance a draft's revision in the background. A conflicting save must be reviewed.
+ const editing=!!modal||!!editSale||cart.length>0||!!saleNote||voucher.customerId==="new";
+ useEffect(()=>{
+  if(!snapshot||loading||busy)return;
+  const revision=snapshot.revision;
+  const controller=new AbortController();
+  let pending=false;
+  async function sync(){
+   if(pending||document.hidden||!navigator.onLine)return;
+   pending=true;
+   try{
+    const response=await fetch(editing?"/api/session":"/api/shop?revision="+revision,{cache:"no-store",signal:controller.signal});
+    const result=await response.json();
+    if(controller.signal.aborted)return;
+    if(response.status===401||result.authenticated===false){expired();return}
+    if(response.ok&&!editing&&result.state)setSnapshot(old=>old?.revision===revision?result:old);
+   }catch{/* Preserve the current screen while disconnected. */}
+   finally{pending=false}
+  }
+  const timer=window.setInterval(sync,30000);
+  window.addEventListener("focus",sync);
+  window.addEventListener("online",sync);
+  document.addEventListener("visibilitychange",sync);
+  return ()=>{controller.abort();clearInterval(timer);window.removeEventListener("focus",sync);window.removeEventListener("online",sync);document.removeEventListener("visibilitychange",sync)};
+ },[snapshot?.revision,editing,loading,busy]);
  useEffect(()=>{if(!toast)return;const t=setTimeout(()=>setToast(""),4000);return()=>clearTimeout(t)},[toast]);
  function nav(v:View){setView(v);setQuery("");setCat("all");setStockFilter("all");setError("");setMenu(false)}
  function open(m:ModalState){setError("");setModal(m)}
  function close(){if(!busy){setModal(null);setError("")}}
  async function mutate(action:any,success:string,closeModal=true){
   if(!snapshot||busy)return false;
+  if(!navigator.onLine&&location.protocol==="https:"){setError("Offline · အင်တာနက် ပြန်ချိတ်ပြီးမှ သိမ်းပါ။");return false;}
   setBusy(true);setError("");
-  try{const r=await fetch("/api/shop",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({revision:snapshot.revision,action})});const d:any=await r.json();if(!r.ok){if(d.snapshot)setSnapshot(d.snapshot);throw Error(d.error??"သိမ်းဆည်း၍မရပါ။")}setSnapshot(d);if(action.type==="sale")open({kind:"detail",sale:action.id?d.state.sales.find((s:Sale)=>s.id===action.id):d.state.sales[0]});else if(closeModal)setModal(null);setToast(success);return true;}catch(e){setError(e instanceof Error?e.message:"သိမ်းဆည်း၍မရပါ။");return false;}finally{setBusy(false)}
+  try{const r=await fetch("/api/shop",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({revision:snapshot.revision,action})});if(r.status===401){expired();return false}const d:any=await r.json();if(!r.ok){if(d.snapshot)setSnapshot(d.snapshot);throw Error(d.error??"သိမ်းဆည်း၍မရပါ။")}setSnapshot(d);if(action.type==="sale")open({kind:"detail",sale:action.id?d.state.sales.find((s:Sale)=>s.id===action.id):d.state.sales[0]});else if(closeModal)setModal(null);setToast(success);return true;}catch(e){setError(e instanceof TypeError?"ဆာဗာနှင့် ချိတ်ဆက်၍မရပါ။ ထပ်မသိမ်းမီ စာရင်းပြန်စစ်ပါ။":e instanceof Error?e.message:"သိမ်းဆည်း၍မရပါ။");return false;}finally{setBusy(false)}
  }
  const history=state.sales.filter(s=>(!customerFilter||s.customer?.id===customerFilter)&&(!historyDate||s.date===historyDate)&&[saleNo(s.number),s.note,s.sourceNo,s.customer?.name,s.customer?.phone,s.reference,...s.lines.map(l=>l.name+" "+l.code)].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
  const allowance=(p:Product)=>p.stock+(editSale?.lines.find(l=>l.productId===p.id)?.qty??0);
@@ -51,13 +85,15 @@ export default function Shop(){
  if(loading&&!snapshot)return <div className="loading"><div className="brand-mark"><Store size={30}/></div><h2>အမေ့ဆိုင်</h2><p>စာရင်းများ ဖွင့်နေပါသည်…</p><span className="spinner"/></div>;
  if(!snapshot)return <div className="loading"><AlertCircle size={38}/><p>{loadError}</p><button className="btn primary" onClick={load}><RefreshCw size={18}/> ထပ်ကြိုးစားရန်</button></div>;
  return <div className="app">
-  <aside className={'sidebar '+(menu?"open":"")}><div className="brand"><div className="brand-mark"><Store size={27}/></div><div><strong>အမေ့ဆိုင်</strong><small>အရောင်းနှင့် ကုန်လက်ကျန်</small></div></div>
+  <aside className={'sidebar '+(menu?"open":"")}><div className="brand"><img className="brand-mark" src="/shop-180.png" alt=""/><div><strong>အမေ့ဆိုင်</strong><small>အရောင်းနှင့် ကုန်လက်ကျန်</small></div></div>
    <div className="nav-group">{NAV.map(({id,label,Icon})=><button key={id} onClick={()=>nav(id)} className={'nav-item '+(view===id?"active":"")}><Icon size={21}/><span>{label}</span>{view===id&&<ChevronRight size={16} className="nav-arrow"/>}</button>)}</div>
-   <div className="sidebar-bottom"><div className="connection"><span className="connection-dot"/> စာရင်းများ သိမ်းဆည်းထားပါသည်</div><button onClick={load} className="sidebar-refresh"><RefreshCw size={17}/> စာရင်းအသစ် ပြန်ဖွင့်ရန်</button></div>
+   <div className="sidebar-bottom"><div className="connection">{offline?"Offline":<><span className="connection-dot"/> အွန်လိုင်း</>}</div><button onClick={load} className="sidebar-refresh"><RefreshCw size={17}/> စာရင်းအသစ် ပြန်ဖွင့်ရန်</button>
+   {username&&<button disabled={busy} className="sidebar-refresh sign-out" onClick={()=>{if(!editing||window.confirm("Sign out and discard unsaved changes?"))logout()}}><LogOut size={17}/> ထွက်ရန် · Sign out</button>}</div>
   </aside>
   {menu&&<div className="mobile-overlay" onClick={()=>setMenu(false)}/>}
-  <div className="workspace"><header className="topbar"><div className="topbar-left"><button className="mobile-menu icon-button" onClick={()=>setMenu(!menu)} aria-label="မီနူး"><Menu size={25}/></button><span className="crumb">အမေ့ဆိုင်</span><ChevronRight size={17}/><strong>{titles[view]}</strong></div><div className="topbar-date"><CalendarDays size={19}/><span>{displayDate(today())}</span></div></header>
+  <div className="workspace"><header className="topbar"><div className="topbar-left"><button className="mobile-menu icon-button" aria-expanded={menu} onClick={()=>setMenu(!menu)} aria-label="မီနူး"><Menu size={25}/></button><span className="crumb">အမေ့ဆိုင်</span><ChevronRight size={17}/><strong>{titles[view]}</strong></div><div className="topbar-tools"><InstallApp/><div className="topbar-date"><CalendarDays size={19}/><span>{displayDate(today())}</span></div></div></header>
   <main className="main">
+   {offline&&<div role="status" className="offline-note">Offline · အင်တာနက် ပြန်ချိတ်ပြီးမှ သိမ်းပါ။ စာမျက်နှာကို မပိတ်ပါနှင့်။</div>}
    <div className="page-heading"><div><h1>{titles[view]}</h1><p>{descriptions[view]}</p></div><div className="heading-actions">
    {view==="home"&&<button className="btn primary" onClick={()=>nav("sale")}><ShoppingCart size={20}/> အရောင်းအသစ်</button>}
    {view==="products"&&<><><button className="btn secondary" onClick={()=>open({kind:"transfer",exporting:false})}><ArrowDownToLine size={18}/> Import</button><button className="btn secondary" onClick={()=>open({kind:"transfer",exporting:true})}><Download size={18}/> Export</button></><button className="btn primary" onClick={()=>open({kind:"product",category:cat==="all"?undefined:cat})}><Plus size={20}/> ပစ္စည်းအသစ်</button></>}
@@ -127,16 +163,16 @@ function ProductForm({state,product,category,busy,close,submit,archive}:FormProp
    <div className="modal-body">
     <Field label="ပစ္စည်းအမည်" hint="တံဆိပ်၊ အရွယ်အစား မတူပါက ပစ္စည်းတစ်မျိုးစီ သီးခြားထည့်ပါ။"><input required autoFocus maxLength={150} value={name} onChange={e=>setName(e.target.value)} placeholder="ဥပမာ - ဒပ်ဗ် ဆပ်ပြာ ၁၀၀ ဂရမ်"/></Field>
     <div className="form-grid"><Field label="အမျိုးအစား"><select required value={cat} onChange={e=>setCat(e.target.value)}><option value="">ရွေးပါ</option><CategoryOptions state={state}/></select></Field><Field label="ပစ္စည်းကုဒ် (မလိုအပ်ပါ)" hint="မထည့်ပါက အလိုအလျောက် သတ်မှတ်ပေးပါမည်။"><input maxLength={60} value={code} onChange={e=>setCode(e.target.value)} placeholder="အလိုအလျောက်"/></Field></div>
-    <div className="form-grid"><Field label="ဝယ်ဈေး (ကျပ်)"><input type="number" min={0} step={1} value={cost} onChange={e=>setCost(e.target.value)} placeholder="0"/></Field><Field label="ရောင်းဈေး (ကျပ်)"><input required type="number" min={0} step={1} value={price} onChange={e=>setPrice(e.target.value)} placeholder="0"/></Field></div>
-    <div className="form-grid"><Field label="ရေတွက်ပုံ"><input required list="units" maxLength={30} value={unit} onChange={e=>setUnit(e.target.value)}/><datalist id="units">{["ခု","ဘူး","ထုပ်","ပုလင်း","ဖာ","စည်း","အိတ်","ကီလို"].map(u=><option value={u} key={u}/>)}</datalist></Field><Field label="အနည်းဆုံးလက်ကျန်" hint="ဤပမာဏရောက်ပါက သတိပေးပါမည်။"><input required type="number" min={0} step={1} value={minimum} onChange={e=>setMinimum(e.target.value)}/></Field></div>
-    {!product?<Field label="စတင်လက်ကျန် အရေအတွက်"><input required type="number" min={0} step={1} value={stock} onChange={e=>setStock(e.target.value)}/></Field>:<div className="notice"><Package size={20}/><span>လက်ရှိလက်ကျန် — <b>{product.stock} {product.unit}</b> ။ လက်ကျန်ကို ကုန်ဝင်စာမျက်နှာတွင် ပြင်နိုင်ပါသည်။</span></div>}
+    <div className="form-grid"><Field label="ဝယ်ဈေး (ကျပ်)"><input type="number" inputMode="numeric" min={0} step={1} value={cost} onChange={e=>setCost(e.target.value)} placeholder="0"/></Field><Field label="ရောင်းဈေး (ကျပ်)"><input required type="number" inputMode="numeric" min={0} step={1} value={price} onChange={e=>setPrice(e.target.value)} placeholder="0"/></Field></div>
+    <div className="form-grid"><Field label="ရေတွက်ပုံ"><input required list="units" maxLength={30} value={unit} onChange={e=>setUnit(e.target.value)}/><datalist id="units">{["ခု","ဘူး","ထုပ်","ပုလင်း","ဖာ","စည်း","အိတ်","ကီလို"].map(u=><option value={u} key={u}/>)}</datalist></Field><Field label="အနည်းဆုံးလက်ကျန်" hint="ဤပမာဏရောက်ပါက သတိပေးပါမည်။"><input required type="number" inputMode="numeric" min={0} step={1} value={minimum} onChange={e=>setMinimum(e.target.value)}/></Field></div>
+    {!product?<Field label="စတင်လက်ကျန် အရေအတွက်"><input required type="number" inputMode="numeric" min={0} step={1} value={stock} onChange={e=>setStock(e.target.value)}/></Field>:<div className="notice"><Package size={20}/><span>လက်ရှိလက်ကျန် — <b>{product.stock} {product.unit}</b> ။ လက်ကျန်ကို ကုန်ဝင်စာမျက်နှာတွင် ပြင်နိုင်ပါသည်။</span></div>}
     {product&&<button className="text-button danger-text" type="button" onClick={()=>archive(product)}><Archive size={18}/> {product.archived?"ပစ္စည်း ပြန်ဖွင့်ရန်":"ပစ္စည်း ပိတ်ရန်"}</button>}
    </div><Footer busy={busy} onClose={close}/>
  </form>
 }
 function PriceForm({product,busy,close,submit}:FormProps&{product:Product}){
  const [price,setPrice]=useState(String(product.price)),[cost,setCost]=useState(String(product.cost));
- return <form onSubmit={e=>{e.preventDefault();submit({type:"price",id:product.id,price:Number(price),cost:Number(cost)})}}><div className="modal-body"><div className="product-summary"><div className="product-avatar"><Package size={25}/></div><div><h3>{product.name}</h3><small>{product.code} · {product.stock} {product.unit}</small></div></div><div className="form-grid"><Field label="ဝယ်ဈေး အသစ် (ကျပ်)"><input required type="number" min={0} step={1} value={cost} onChange={e=>setCost(e.target.value)}/></Field><Field label="ရောင်းဈေး အသစ် (ကျပ်)"><input required autoFocus type="number" min={0} step={1} value={price} onChange={e=>setPrice(e.target.value)}/></Field></div><div className="notice"><AlertCircle size={20}/><span>ဈေးနှုန်းအသစ်သည် နောက်ထပ်အရောင်းများတွင်သာ သက်ရောက်ပါမည်။ အရင်ရောင်းခဲ့သော စာရင်းများ မပြောင်းလဲပါ။</span></div></div><Footer busy={busy} onClose={close} label="ဈေးနှုန်း သိမ်းရန်"/></form>
+ return <form onSubmit={e=>{e.preventDefault();submit({type:"price",id:product.id,price:Number(price),cost:Number(cost)})}}><div className="modal-body"><div className="product-summary"><div className="product-avatar"><Package size={25}/></div><div><h3>{product.name}</h3><small>{product.code} · {product.stock} {product.unit}</small></div></div><div className="form-grid"><Field label="ဝယ်ဈေး အသစ် (ကျပ်)"><input required type="number" inputMode="numeric" min={0} step={1} value={cost} onChange={e=>setCost(e.target.value)}/></Field><Field label="ရောင်းဈေး အသစ် (ကျပ်)"><input required autoFocus type="number" inputMode="numeric" min={0} step={1} value={price} onChange={e=>setPrice(e.target.value)}/></Field></div><div className="notice"><AlertCircle size={20}/><span>ဈေးနှုန်းအသစ်သည် နောက်ထပ်အရောင်းများတွင်သာ သက်ရောက်ပါမည်။ အရင်ရောင်းခဲ့သော စာရင်းများ မပြောင်းလဲပါ။</span></div></div><Footer busy={busy} onClose={close} label="ဈေးနှုန်း သိမ်းရန်"/></form>
 }
 function StockForm({state,product,busy,close,submit,add}:FormProps&{state:State;product?:Product;add:()=>void}){
  const [id,setId]=useState(product?.id??""),[mode,setMode]=useState("add"),[qty,setQty]=useState(""),[note,setNote]=useState(""),[cost,setCost]=useState(""),[search,setSearch]=useState("");

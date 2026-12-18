@@ -117,6 +117,17 @@ begin
   end if;
 end $permissions$;
 
+-- Session credentials are never stored in plaintext or included in shop snapshots.
+create table if not exists amay.web_sessions (
+  key_hash text primary key, expires_at timestamptz not null
+);
+create table if not exists amay.login_limits (
+  client_hash text primary key, window_start timestamptz not null, attempts integer not null
+);
+alter table amay.web_sessions enable row level security;
+alter table amay.login_limits enable row level security;
+revoke all on amay.web_sessions, amay.login_limits from public;
+
 -- Standalone seed. The server provides its own seed for SQLite imports.
 with new_shop as (
   insert into amay.shop (singleton, revision, code, sale)

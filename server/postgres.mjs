@@ -72,19 +72,24 @@ async function persist(tx,state,previous) {
     on conflict(bucket,id) do update set body=excluded.body`;
 }
 
-export async function openPostgres(url,seed) {
+export async function openPostgres(url,seed,hosted=false) {
   const ssl={rejectUnauthorized:true};
   if(new URL(url).hostname.endsWith('.pooler.supabase.com')){
     // Trust Supabase's private CA only on pooler connections.
     ssl.ca=[...rootCertificates,readFileSync(new URL('./supabase-root-2021.crt',import.meta.url),'utf8')];
   }
-  const sql=postgres(url,{ssl,prepare:false,max:4,connect_timeout:12});
-  return initializeStore(sql,seed);
+  const sql=postgres(url,{ssl,prepare:false,max:hosted?2:4,idle_timeout:20,connect_timeout:12,
+    onnotice(notice){
+      if(notice.severity==='NOTICE'&&['42P06','42P07'].includes(notice.code))return;
+      console.warn(notice.severity,notice.code,notice.message);
+    }
+  });
+  return initializeStore(sql,seed,hosted);
 }
 
-export async function initializeStore(sql,seed){
+export async function initializeStore(sql,seed,hosted=false){
   try {
-    await sql.begin(async tx=>{
+    if(!hosted)await sql.begin(async tx=>{
       // Fixed, repository-owned DDL only. No URL, request or shop data enters the script.
       await tx.unsafe(schema).simple();
       const state=seed??initialState();
@@ -102,6 +107,22 @@ export async function initializeStore(sql,seed){
     return {revision:row.revision,state};
   }
   return {
+    revision:async()=> (await sql`select revision from amay.shop`)[0].revision,
+    startSession:(key,expires)=>sql.begin(async tx=>{
+      await tx`delete from amay.web_sessions where expires_at<=now()`;
+      await tx`delete from amay.login_limits where window_start<now()-interval '1 day'`;
+      await tx`insert into amay.web_sessions values(${key},${new Date(expires)})`;
+    }),
+    hasSession:async key=>(await sql`select 1 from amay.web_sessions where key_hash=${key} and expires_at>now()`).length===1,
+    endSession:key=>sql`delete from amay.web_sessions where key_hash=${key}`,
+    loginAttempt:async ip=>{
+      const [row]=await sql`insert into amay.login_limits as l values(${ip},now(),1)
+        on conflict(client_hash) do update set
+          attempts=case when l.window_start<=now()-interval '1 minute' then 1 else l.attempts+1 end,
+          window_start=case when l.window_start<=now()-interval '1 minute' then now() else l.window_start end
+        returning attempts`;
+      return row.attempts<=10;
+    },
     read:()=>sql.begin(tx=>read(tx)),
     update:(revision,action)=>sql.begin(async tx=>{
       const snapshot=await read(tx,true);

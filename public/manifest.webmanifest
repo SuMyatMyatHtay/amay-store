@@ -1,0 +1,17 @@
+﻿{
+  "id": "/",
+  "name": "အမေ့ဆိုင် · Amay Shop",
+  "short_name": "အမေ့ဆိုင်",
+  "description": "ကုန်လက်ကျန်၊ အရောင်းနှင့် ဘောင်ချာ စီမံရန်",
+  "lang": "my",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f5f8f7",
+  "theme_color": "#125f50",
+  "icons": [
+    {"src":"/shop-192.png","sizes":"192x192","type":"image/png"},
+    {"src":"/shop-512.png","sizes":"512x512","type":"image/png"},
+    {"src":"/shop-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"}
+  ]
+}

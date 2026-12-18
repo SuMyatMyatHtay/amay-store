@@ -27,6 +27,7 @@ export function openStore(filename = './data/shop.sqlite') {
       const sql = readFileSync(new URL(file, import.meta.url),'utf8').replace('CREATE TABLE ', 'CREATE TABLE IF NOT EXISTS ');
       db.exec(sql);
     }
+    db.exec('CREATE TABLE IF NOT EXISTS web_sessions(key_hash TEXT PRIMARY KEY, expires INTEGER NOT NULL)');
     if (!db.prepare('SELECT id FROM shop_state WHERE id = 1').get()) {
       const state = initialState();
       db.prepare('INSERT INTO shop_state(id, revision, payload) VALUES(1, 0, ?)').run(counters(state));
@@ -70,5 +71,13 @@ export function openStore(filename = './data/shop.sqlite') {
     return {status:200,body:{revision:revision+1,state}};
   });
 
-  return { read:() => transaction(read,false), update, close:() => db.close() };
+  return {
+    revision:()=>db.prepare('SELECT revision FROM shop_state WHERE id=1').get().revision,
+    startSession:(key,expires)=>transaction(()=>{
+      db.prepare('DELETE FROM web_sessions WHERE expires<=?').run(Date.now());
+      db.prepare('INSERT INTO web_sessions VALUES(?,?)').run(key,expires);
+    }),
+    hasSession:key=>!!db.prepare('SELECT 1 FROM web_sessions WHERE key_hash=? AND expires>?').get(key,Date.now()),
+    endSession:key=>db.prepare('DELETE FROM web_sessions WHERE key_hash=?').run(key),
+    read:() => transaction(read,false), update, close:() => db.close() };
 }
