@@ -1,4 +1,4 @@
-﻿import {useLayoutEffect,useRef,useState} from "react";
+import {useLayoutEffect,useRef,useState} from "react";
 import {Check,Plus,ReceiptText,Trash2} from "lucide-react";
 import {type Line,type Product,type State,money,count,today,saleTotal,saleNo} from "../lib/shop";
 import {draft,InvoiceFields,paymentAmount} from "./Invoice";
@@ -55,7 +55,7 @@ export function SaleSheet({state,cart,number,editing,busy,voucher,setVoucher,dat
  }
  function next(){search.current?.focus()}
  return <section className="panel sale-sheet" onKeyDownCapture={e=>{if(e.ctrlKey&&e.key==="Enter"&&!e.nativeEvent.isComposing){e.preventDefault();e.stopPropagation();e.currentTarget.querySelector<HTMLButtonElement>(".checkout")?.click()}}}>
- <div className="panel-header"><h2><ReceiptText size={21}/>{editing?"အရောင်း ပြင်ဆင်ရန်":"Sale Invoice"} · {saleNo(number)}</h2>
+ <div className="panel-header"><h2><ReceiptText size={21}/>{editing?"အရောင်း ပြင်ဆင်ရန်":"Sale Invoice"} · {number?saleNo(number):"Pending sync"}</h2>
  <button className="text-button" onClick={create}><Plus size={16}/> ပစ္စည်းအသစ်</button></div>
  <div className="sheet-info"><label className="field">ရက်စွဲ<input type="date" max={today()} value={date} onChange={e=>setDate(e.target.value)}/></label>
  <InvoiceFields state={state} value={voucher} set={setVoucher}/>

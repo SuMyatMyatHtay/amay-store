@@ -179,3 +179,10 @@
  .sheet-summary{flex-direction:column}
  .sheet-summary .sheet-totals,.sheet-summary .payment-box{width:100%;flex:auto}
 }
+.sync-panel{font-size:13px}
+.sync-panel>div,.sync-panel details>div{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
+.sync-panel>div button{margin-left:auto}
+.sync-panel details{margin-top:6px}
+.sync-panel summary{cursor:pointer}
+.sync-panel details>div{border-top:1px solid #efd6b4;padding:8px 0}
+.sync-panel .danger-text{flex:1 1 180px}

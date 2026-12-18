@@ -128,6 +128,10 @@ alter table amay.web_sessions enable row level security;
 alter table amay.login_limits enable row level security;
 revoke all on amay.web_sessions, amay.login_limits from public;
 
+-- Device cache encryption material. Never included in exported shop data.
+alter table amay.shop add column if not exists offline_key text not null
+  default replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
+
 -- Standalone seed. The server provides its own seed for SQLite imports.
 with new_shop as (
   insert into amay.shop (singleton, revision, code, sale)

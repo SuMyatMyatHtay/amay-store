@@ -1,10 +1,11 @@
-﻿import {useEffect,useState,type FormEvent} from 'react';
+import {useEffect,useState,type FormEvent} from 'react';
 import {Eye,EyeOff,LogIn} from 'lucide-react';
 import Shop from './App';
 import {InstallApp} from './InstallApp';
 import './session.css';
 
-type Session={authenticated:boolean;username?:string|null};
+import {remember as storeGrant,savedGrant,forget,type Grant} from './offline';
+type Session=Grant|{authenticated:false};
 
 export default function ShopSession(){
  const [session,setSession]=useState<Session|null>(null);
@@ -13,26 +14,36 @@ export default function ShopSession(){
  const [visible,setVisible]=useState(false);
  const [remember,setRemember]=useState(false);
  function signedOut(){
-  setVisible(false);setRemember(false);setSession({authenticated:false});
+  forget();setVisible(false);setRemember(false);setSession({authenticated:false});
  }
  useEffect(()=>{
   const controller=new AbortController();
   async function check(){
+   const timeout=AbortSignal.timeout(8000);
    try{
-    const res=await fetch('/api/session',{cache:'no-store',signal:controller.signal});
+    const res=await fetch('/api/session',{cache:'no-store',signal:timeout});
+    if(res.status===401||res.status===403){signedOut();return}
     if(!res.ok)throw Error();
     const data=await res.json();
-    if(!controller.signal.aborted)setSession(data);
+    if(!controller.signal.aborted){
+     if(data.authenticated){storeGrant(data);setSession(data);setError("")}
+     else signedOut();
+    }
    }catch{
-    if(!controller.signal.aborted)setError("ဆာဗာနှင့် ချိတ်ဆက်၍မရပါ။");
+    if(!controller.signal.aborted){
+     const cached=savedGrant();
+     if(cached)setSession(cached);
+     else setError("Offline · အင်တာနက်ချိတ်ပြီး အရင်ဝင်ပါ။");
+    }
    }
   }
   check();
+  window.addEventListener('online',check);
   const channel=typeof BroadcastChannel==='function'?new BroadcastChannel('amay-session'):null;
   if(channel)channel.onmessage=()=>check();
   const restore=(e:PageTransitionEvent)=>{if(e.persisted)check()};
   window.addEventListener('pageshow',restore);
-  return ()=>{controller.abort();channel?.close();window.removeEventListener('pageshow',restore)};
+  return ()=>{window.removeEventListener('online',check);controller.abort();channel?.close();window.removeEventListener('pageshow',restore)};
  },[]);
  async function submit(event?:FormEvent<HTMLFormElement>){
   event?.preventDefault();
@@ -46,7 +57,7 @@ export default function ShopSession(){
    });
    const result=await res.json();
    if(!res.ok){setError(result.error||"ထပ်ကြိုးစားပါ။");return}
-   if(form)setSession(result);else signedOut();
+   if(form){storeGrant(result,remember);setSession(result)}else signedOut();
    if(typeof BroadcastChannel==='function'){
     const channel=new BroadcastChannel('amay-session');channel.postMessage('changed');channel.close();
    }
@@ -55,7 +66,7 @@ export default function ShopSession(){
  }
  if(session?.authenticated)return <>
   {error&&<div role="alert" className="error-banner">{error}</div>}
-  <Shop username={session.username} logout={()=>submit()} expired={()=>{signedOut();setError("ပြန်လည်ဝင်ရောက်ပါ။")}}/>
+  <Shop key={session.offlineKey} grant={session} username={session.username} logout={()=>submit()} expired={()=>{signedOut();setError("ပြန်လည်ဝင်ရောက်ပါ။")}}/>
  </>;
  return <main className="login-page">
   <section className="login-card">

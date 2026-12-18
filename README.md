@@ -1,4 +1,4 @@
-﻿# အမေ့ဆိုင် · Amay Shop Inventory
+# အမေ့ဆိုင် · Amay Shop Inventory
 
 A Burmese-language inventory and sales app for small retail shops in Myanmar. Enter a sale by product code or name, calculate change in Myanmar kyat (MMK), and print a receipt. Saving the invoice updates stock in the same transaction.
 
@@ -34,7 +34,15 @@ Amay Shop can open in its own window with a taskbar or Home Screen icon. Use a r
 
 The address `127.0.0.1` always refers to the device you're holding. It only works on a computer running the Node server. To use a laptop and iPad together, first [deploy the server over HTTPS](#deployment) and install from the same HTTPS address on both devices. Keep the database URL on the server.
 
-Installation adds a launcher. The server still needs to be reachable for sales and inventory changes. When the connection drops, keep the page open, reconnect and check sales history before retrying a payment. The service worker provides an offline notice and does not cache business data or queue sales.
+### Offline sales
+
+Open the installed app online on each device and let the shop load. Choose **Remember me** on a trusted device to reopen offline while the session is valid. Use HTTPS or localhost and a current browser with site storage enabled.
+
+During an outage you can browse cached stock, record new sales, calculate change and view temporary OFF- receipts. Stock reflects this device's pending sales. Keep the app open or reopen it when online for automatic sync and final invoice numbers. If prompted, sign back into the same shop. Review flagged sales under **Pending sales**. Correct stock or product details before retrying. A price override keeps the original sale price. Discard only after reconciling the payment.
+
+Inventory changes, imports and changes to existing sales require a connection. Unsynced sales exist only in that browser profile. Do not clear site data, uninstall or switch site addresses before syncing. Browser storage can be evicted. The app stores an encrypted local copy and its access key on the device while signed in, so use a device passcode.
+
+For an existing hosted shop, run the updated supabase-setup.sql before deploying. Local npm start applies the migration automatically. Use npm run build for offline assets.
 
 ## Daily use
 

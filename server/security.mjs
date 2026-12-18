@@ -7,7 +7,7 @@ const fields={
   price:['id','price','cost'],
   stock:['id','mode','qty','note','cost'],
   archive:['id'],
-  sale:['id','date','note','lines','customerId','customerName','phone','address','payment','paid','received','discount','location','delivery','salesperson','reference'],
+  sale:['id','syncId','date','note','lines','customerId','customerName','phone','address','payment','paid','received','discount','location','delivery','salesperson','reference'],
   cancelSale:['id'],
   import:['kind','rows']
 };

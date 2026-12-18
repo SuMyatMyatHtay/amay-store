@@ -1,4 +1,4 @@
-﻿import {createHash,createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
+import {createHash,createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
 import {validRequest,rateLimit,setHeaders} from './security.mjs';
 
 const digest=value=>createHash('sha256').update(value).digest();
@@ -52,6 +52,7 @@ export function createApi({username,password,requireLogin}){
     const wait=requests(client);
     if(wait)return busy(res,wait);
     if(!store)return reject(res,503,'Shop is starting. Please retry shortly.');
+    const deviceKey=async()=>createHmac('sha256',await store.offlineKey()).update('amay-device-v1:'+username).digest('hex');
     if(path==='/api/session'&&req.method==='POST'){
       if(!password)return reject(res,400,'Local sign-in is disabled.');
       const parsed=await parse(req,4096);
@@ -69,18 +70,20 @@ export function createApi({username,password,requireLogin}){
       if(key)await store.endSession(key);
       const raw=randomBytes(32).toString('base64url');
       const life=data.remember?30*24*hours:12*hours;
-      await store.startSession(sessionKey(raw),Date.now()+life*1000);
+      const expires=Date.now()+life*1000;
+      await store.startSession(sessionKey(raw),expires);
       cookie(raw,data.remember?life:null);
-      return send(res,200,{authenticated:true,username});
+      return send(res,200,{authenticated:true,username,expires,offlineKey:await deviceKey()});
     }
     if(path==='/api/session'&&req.method==='DELETE'){
       if(key)await store.endSession(key);
       cookie('',0);
       return send(res,200,{authenticated:false});
     }
-    const authenticated=!password||!!(key&&await store.hasSession(key));
+    const expires=!password?Date.now()+30*86400000:key&&await store.sessionExpiry(key);
+    const authenticated=!!expires;
     if(path==='/api/session'&&req.method==='GET'){
-      return send(res,200,{authenticated,username:authenticated&&password?username:null});
+      return send(res,200,authenticated?{authenticated,username:password?username:null,expires,offlineKey:await deviceKey()}:{authenticated:false});
     }
     if(!authenticated)return reject(res,401,'Please sign in.');
     if(path!=='/api/shop')return reject(res,405,'Method not allowed');

@@ -3,7 +3,7 @@ export type Category = {id:string; name:string; parent:string|null};
 export type Product = {id:string; code:string; name:string; category:string; unit:string; price:number; cost:number; stock:number; minimum:number; archived:boolean};
 export type Line = {productId:string; name:string; code:string; unit:string; qty:number; price:number};
 export type Customer = {id:string; name:string; phone:string; address:string};
-export type Sale = {sourceNo?:string;customer?:Customer; payment?:string; paid?:number; received?:number; discount?:number; delivery?:boolean; location?:string; salesperson?:string; reference?:string;id:string; number:number; date:string; created:string; updated:string; lines:Line[]; total:number; note:string; cancelled:boolean};
+export type Sale = {syncId?:string;pending?:boolean;sourceNo?:string;customer?:Customer; payment?:string; paid?:number; received?:number; discount?:number; delivery?:boolean; location?:string; salesperson?:string; reference?:string;id:string; number:number; date:string; created:string; updated:string; lines:Line[]; total:number; note:string; cancelled:boolean};
 export type Movement = {id:string; productId:string; name:string; code:string; qty:number; balance:number; time:string; kind:"initial"|"restock"|"adjust"|"sale"|"return"; note:string};
 export type State = {customers:Customer[]; categories:Category[]; products:Product[]; sales:Sale[]; movements:Movement[]; nextCode:number; nextSale:number};
 export type Snapshot = {revision:number; state:State};
@@ -23,6 +23,8 @@ export const money=(n:number)=>n.toLocaleString("en-US")+" ကျပ်";
 export const today=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Yangon",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
 export const displayDate=(s:string)=>s.slice(0,10).split("-").reverse().join("/");
 export const saleNo=(n:number)=>"ရောင်း-"+String(n).padStart(5,"0");
+export const receiptNo=(sale:Sale)=>sale.pending?"OFF-"+sale.id.slice(0,8).toUpperCase():saleNo(sale.number);
+export const alreadySaved=(snapshot:Snapshot,action:any)=>action?.type==="sale"&&!action.id&&!!action.syncId&&snapshot.state.sales.some(s=>s.syncId===action.syncId);
 export const count=(n:number)=>n.toLocaleString("en-US");
 export const categoryLabel=(s:State, id:string)=>{const c=s.categories.find(c=>c.id===id);if(!c)return "အခြား";const p=s.categories.find(x=>x.id===c.parent);return p?p.name+" / "+c.name:c.name;};
 export const inCategory=(s:State,p:Product,cat:string)=>cat==="all"||p.category===cat||s.categories.some(c=>c.id===p.category&&c.parent===cat);
@@ -89,6 +91,8 @@ export function applyAction(state:State, action:any, time=new Date().toISOString
       if(!Array.isArray(action.lines)||action.lines.length===0||action.lines.length>500)fail("ရောင်းမည့်ပစ္စည်း ရွေးပါ။");
       const date=str(action.date,"ရက်စွဲ",10);if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date||date>today())fail("ရက်စွဲ မှန်ကန်စွာ ရွေးပါ။");
       const old=action.id?s.sales.find(x=>x.id===action.id&&!x.cancelled&&!x.sourceNo)||fail("အရောင်းစာရင်း မတွေ့ပါ။"):null;
+      if(action.syncId!==undefined&&(old||typeof action.syncId!=="string"||!/^([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/.test(action.syncId)))fail("Invalid receipt reference");
+      if(action.syncId&&s.sales.some(x=>x.syncId===action.syncId))return s;
       const number=old?old.number:s.nextSale++;
       if(old){for(const l of old.lines)move(product(l.productId),l.qty,"return",saleNo(number)+" ပြင်ဆင်ခြင်း");}
       const seen=new Set<string>();
@@ -115,7 +119,7 @@ export function applyAction(state:State, action:any, time=new Date().toISOString
       if(action.paid!=null&&action.paid!==paid)fail("Check payment amount.");
       let customer:Customer|undefined;
       if(action.customerId==="new"){
-        customer={id:id(),name:str(action.customerName,"Customer"),phone:str(action.phone??"","Phone",40,true),address:str(action.address??"","Address",300,true)};
+        customer={id:action.syncId??id(),name:str(action.customerName,"Customer"),phone:str(action.phone??"","Phone",40,true),address:str(action.address??"","Address",300,true)};
         s.customers.push(customer);
       }else if(action.customerId){
         customer=s.customers.find(c=>c.id===action.customerId)??fail("Unknown customer");
@@ -127,7 +131,7 @@ export function applyAction(state:State, action:any, time=new Date().toISOString
       if(!Number.isSafeInteger(total))fail("စုစုပေါင်း ငွေပမာဏ မမှန်ပါ။");
       const note=str(action.note??"","မှတ်ချက်",300,true);
       if(old)Object.assign(old,{...details,date,lines,total,note,updated:time});
-      else s.sales.unshift({...details,id:id(),number,date,created:time,updated:time,lines,total,note,cancelled:false});
+      else s.sales.unshift({...details,...(action.syncId?{syncId:action.syncId}:{}),id:action.syncId??id(),number,date,created:time,updated:time,lines,total,note,cancelled:false});
       break;
     }
     case "cancelSale":{

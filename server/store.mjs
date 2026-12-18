@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { initialState, applyAction } from '../lib/shop.ts';
+import { initialState, applyAction, alreadySaved } from '../lib/shop.ts';
 
 const collections = ['customers','categories', 'products', 'sales', 'movements'];
 const counters = state => JSON.stringify({nextCode:state.nextCode, nextSale:state.nextSale});
@@ -27,6 +27,8 @@ export function openStore(filename = './data/shop.sqlite') {
       const sql = readFileSync(new URL(file, import.meta.url),'utf8').replace('CREATE TABLE ', 'CREATE TABLE IF NOT EXISTS ');
       db.exec(sql);
     }
+    db.exec('CREATE TABLE IF NOT EXISTS offline_identity(id INTEGER PRIMARY KEY, key TEXT NOT NULL)');
+    db.exec('INSERT OR IGNORE INTO offline_identity VALUES(1, lower(hex(randomblob(32))))');
     db.exec('CREATE TABLE IF NOT EXISTS web_sessions(key_hash TEXT PRIMARY KEY, expires INTEGER NOT NULL)');
     if (!db.prepare('SELECT id FROM shop_state WHERE id = 1').get()) {
       const state = initialState();
@@ -46,6 +48,7 @@ export function openStore(filename = './data/shop.sqlite') {
 
   const update = (revision, action) => transaction(() => {
     const snapshot = read();
+    if(alreadySaved(snapshot,action))return {status:200,body:snapshot};
     if (!Number.isSafeInteger(revision) || revision !== snapshot.revision) {
       return {status:409, body:{error:'စာရင်းများ ပြောင်းလဲထားပါသည်။ ပြန်စစ်ပြီး ထပ်ကြိုးစားပါ။', snapshot}};
     }
@@ -77,7 +80,8 @@ export function openStore(filename = './data/shop.sqlite') {
       db.prepare('DELETE FROM web_sessions WHERE expires<=?').run(Date.now());
       db.prepare('INSERT INTO web_sessions VALUES(?,?)').run(key,expires);
     }),
-    hasSession:key=>!!db.prepare('SELECT 1 FROM web_sessions WHERE key_hash=? AND expires>?').get(key,Date.now()),
+    offlineKey:()=>db.prepare('SELECT key FROM offline_identity WHERE id=1').get().key,
+    sessionExpiry:key=>db.prepare('SELECT expires FROM web_sessions WHERE key_hash=? AND expires>?').get(key,Date.now())?.expires,
     endSession:key=>db.prepare('DELETE FROM web_sessions WHERE key_hash=?').run(key),
     read:() => transaction(read,false), update, close:() => db.close() };
 }

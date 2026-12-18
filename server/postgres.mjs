@@ -1,5 +1,5 @@
 ﻿import postgres from 'postgres';
-import {initialState,applyAction} from '../lib/shop.ts';
+import {initialState,applyAction,alreadySaved} from '../lib/shop.ts';
 import {readFileSync} from 'node:fs';
 import {rootCertificates} from 'node:tls';
 
@@ -113,7 +113,8 @@ export async function initializeStore(sql,seed,hosted=false){
       await tx`delete from amay.login_limits where window_start<now()-interval '1 day'`;
       await tx`insert into amay.web_sessions values(${key},${new Date(expires)})`;
     }),
-    hasSession:async key=>(await sql`select 1 from amay.web_sessions where key_hash=${key} and expires_at>now()`).length===1,
+    offlineKey:async()=> (await sql`select offline_key from amay.shop`)[0].offline_key,
+    sessionExpiry:async key=>(await sql`select expires_at from amay.web_sessions where key_hash=${key} and expires_at>now()`)[0]?.expires_at.getTime(),
     endSession:key=>sql`delete from amay.web_sessions where key_hash=${key}`,
     loginAttempt:async ip=>{
       const [row]=await sql`insert into amay.login_limits as l values(${ip},now(),1)
@@ -126,6 +127,7 @@ export async function initializeStore(sql,seed,hosted=false){
     read:()=>sql.begin(tx=>read(tx)),
     update:(revision,action)=>sql.begin(async tx=>{
       const snapshot=await read(tx,true);
+      if(alreadySaved(snapshot,action))return {status:200,body:snapshot};
       if(revision!==snapshot.revision)return {status:409,body:{error:'Shop data changed. Review and retry.',snapshot}};
       let state;
       try{state=applyAction(snapshot.state,action)}catch(e){return {status:400,body:{error:e.message}}}
