@@ -8,6 +8,7 @@
     "node": ">=22.13.0"
   },
   "scripts": {
+    "build:demo": "vite build --config demo/vite.config.mjs",
     "build": "vite build && node server/build-worker.mjs",
     "setup:owner": "node --env-file-if-exists=.env --experimental-strip-types server/setup-second.mjs --owner",
     "setup:second": "node --env-file-if-exists=.env --experimental-strip-types server/setup-second.mjs",

@@ -1,3 +1,4 @@
+import type {DemoShop} from './demo';
 import {shopHeaders,ledger,request,Expired,type Grant,type Pending,type View as BookView} from "./offline";
 import {SyncPanel} from "./SyncPanel";
 import {InstallApp} from "./InstallApp";
@@ -26,11 +27,12 @@ function Modal({title,onClose,children,wide=false}:{title:string;onClose:()=>voi
 function Footer({busy,onClose,label="သိမ်းဆည်းရန်",danger=false}:{busy:boolean;onClose:()=>void;label?:string;danger?:boolean}){return <div className="modal-footer"><button type="button" className="btn secondary" disabled={busy} onClick={onClose}>မလုပ်တော့ပါ</button><button className={'btn '+(danger?"danger":"primary")} type="submit" disabled={busy}>{busy?"သိမ်းနေပါသည်…":label}</button></div>}
 const storeLabel=(id?:string)=>id==="second"?"ငွေပဒေသာ":"အမေ့ဆိုင်";
 
-export default function Shop({grant,username,logout,expired,switchStore}:{switchStore:(id:string)=>void;grant:Grant;username?:string|null;logout:()=>void;expired:()=>void}){
+export default function Shop({grant,username,logout,expired,switchStore,demo}:{demo?:DemoShop;switchStore:(id:string)=>void;grant:Grant;username?:string|null;logout:()=>void;expired:()=>void}){
  const storeName=storeLabel(grant.storeId);
  const newDraft=()=>({...draft(),location:grant.storeId==="second"?storeName:"Main store"});
- const [offline,setOffline]=useState(!navigator.onLine);
+ const [offline,setOffline]=useState(!demo&&!navigator.onLine);
  useEffect(()=>{
+  if(demo)return;
   const sync=()=>setOffline(!navigator.onLine);
   window.addEventListener("online",sync);
   window.addEventListener("offline",sync);
@@ -42,7 +44,7 @@ export default function Shop({grant,username,logout,expired,switchStore}:{switch
  const state=snapshot?.state??initialState();
  const active=state.products.filter(p=>!p.archived), sales=state.sales.filter(s=>!s.cancelled), todaySales=sales.filter(s=>s.date===today()), low=active.filter(p=>p.stock<=p.minimum);
  const selected=state.products.filter(p=>!p.archived||stockFilter==="archived").filter(p=>inCategory(state,p,cat)).filter(p=>(p.name+" "+p.code+" "+categoryLabel(state,p.category)).toLowerCase().includes(query.toLowerCase().trim())).filter(p=>stockFilter==="archived"?p.archived:stockFilter==="low"?p.stock<=p.minimum:!p.archived);
- const book=useMemo(()=>ledger(grant),[grant.offlineKey,grant.expires]);
+ const book=useMemo(()=>demo?null:ledger(grant),[grant.offlineKey,grant.expires]);
  const [queue,setQueue]=useState<Pending[]>([]);
  const [syncing,setSyncing]=useState(false);
  const operation=useRef(0);
@@ -57,6 +59,7 @@ export default function Shop({grant,username,logout,expired,switchStore}:{switch
   });
  }
  async function load(){
+  if(!book){setSnapshot(demo!.read());setLoading(false);return}
   if(writing.current)return;
   const op=++operation.current;
   setSyncing(true);setLoadError("");
@@ -74,6 +77,7 @@ export default function Shop({grant,username,logout,expired,switchStore}:{switch
  }
  useEffect(()=>{load();return ()=>{operation.current++}},[book]);
  useEffect(()=>{
+  if(!book)return;
   function refresh(){
    if(document.hidden||writing.current||syncing)return;
    if(Date.now()>=grant.expires){expired();return}
@@ -87,6 +91,7 @@ export default function Shop({grant,username,logout,expired,switchStore}:{switch
   return ()=>{clearInterval(timer);window.removeEventListener("focus",refresh);window.removeEventListener("online",refresh);document.removeEventListener("visibilitychange",refresh)};
  },[book,editing,queue,offline,syncing]);
  async function review(item:Pending,choice:'retry'|'discard'){
+  if(!book)return;
   if(choice==="discard"&&!window.confirm("Remove this unsynced sale from this device? This cannot be undone."))return;
   try{
    const next=await book.resolve(item.action.syncId,choice);
@@ -105,6 +110,14 @@ export default function Shop({grant,username,logout,expired,switchStore}:{switch
   writing.current=true;operation.current++;setSyncing(false);
   setBusy(true);setError("");
   try{
+   if(!book){
+    const next=demo!.save(action);
+    const {state}=next;
+    setSnapshot(next);
+    if(action.type==="sale")open({kind:"detail",sale:newSale?state.sales[0]:state.sales.find(s=>s.id===action.id)!});
+    else if(closeModal)setModal(null);
+    setToast(success);return true;
+   }
    if(newSale){
     const syncId=crypto.randomUUID();
     const saved=await book.enqueue({...action,syncId});
@@ -163,12 +176,13 @@ export default function Shop({grant,username,logout,expired,switchStore}:{switch
  return <div className="app">
   <aside className={'sidebar '+(menu?"open":"")}><div className="brand"><img className="brand-mark" src="/shop-180.png" alt=""/><div><strong>{storeName}</strong><small>အရောင်းနှင့် ကုန်လက်ကျန်</small></div></div>
    <div className="nav-group">{NAV.map(({id,label,Icon})=><button key={id} onClick={()=>nav(id)} className={'nav-item '+(view===id?"active":"")}><Icon size={21}/><span>{label}</span>{view===id&&<ChevronRight size={16} className="nav-arrow"/>}</button>)}</div>
-   <div className="sidebar-bottom">{selector}<div className="connection">{offline?"Offline":<><span className="connection-dot"/> အွန်လိုင်း</>}</div><button onClick={load} className="sidebar-refresh"><RefreshCw size={17}/> စာရင်းအသစ် ပြန်ဖွင့်ရန်</button>
+   <div className="sidebar-bottom">{selector}{!demo&&<><div className="connection">{offline?"Offline":<><span className="connection-dot"/> အွန်လိုင်း</>}</div><button onClick={load} className="sidebar-refresh"><RefreshCw size={17}/> စာရင်းအသစ် ပြန်ဖွင့်ရန်</button></>}
    {username&&<button disabled={busy} className="sidebar-refresh sign-out" onClick={()=>{if(queue.length){setMenu(false);setError("Sync pending sales before signing out.");return}if(!editing||window.confirm("Sign out and discard unsaved changes?"))logout()}}><LogOut size={17}/> ထွက်ရန် · Sign out</button>}</div>
   </aside>
   {menu&&<div className="mobile-overlay" onClick={()=>setMenu(false)}/>}
   <div className="workspace"><header className="topbar"><div className="topbar-left"><button className="mobile-menu icon-button" aria-expanded={menu} onClick={()=>setMenu(!menu)} aria-label="မီနူး"><Menu size={25}/></button><span className="crumb">{storeName}</span><ChevronRight size={17}/><strong>{titles[view]}</strong></div><div className="topbar-tools"><InstallApp/><div className="topbar-date"><CalendarDays size={19}/><span>{displayDate(today())}</span></div></div></header>
   <main className="main">
+   {demo&&<div className="demo-banner"><span><b>Demo</b> · Sample data only. Changes reset on exit or reload.</span><button className="mini-btn" onClick={logout}>Exit demo</button></div>}
    <SyncPanel queue={queue} offline={offline} busy={syncing||busy} sync={load} review={review} show={sale=>open({kind:"detail",sale})}/>
    <div className="page-heading"><div><h1>{titles[view]}</h1><p>{descriptions[view]}</p></div><div className="heading-actions">
    {view==="home"&&<button className="btn primary" onClick={()=>nav("sale")}><ShoppingCart size={20}/> အရောင်းအသစ်</button>}
@@ -228,7 +242,7 @@ export default function Shop({grant,username,logout,expired,switchStore}:{switch
    {modal.kind==="stock"&&<StockForm state={state} product={modal.product} busy={busy} close={close} submit={a=>mutate(a,"လက်ကျန် သိမ်းပြီးပါပြီ။")} add={()=>open({kind:"product"})}/>}
    {modal.kind==="category"&&<CategoryForm state={state} category={modal.category} parent={modal.parent} busy={busy} close={close} submit={a=>mutate(a,"အမျိုးအစား သိမ်းပြီးပါပြီ။")}/>}
    {modal.kind==="confirm"&&<form onSubmit={e=>{e.preventDefault();mutate(modal.action,modal.success)}}><div className="modal-body"><p>{modal.message}</p></div><Footer busy={busy} onClose={close} label="အတည်ပြုရန်" danger/></form>}
-   {modal.kind==="detail"&&<><Invoice sale={modal.sale} storeName={storeName}/><div className="modal-footer"><button className="btn secondary" onClick={()=>window.print()}>Print / PDF</button>{!modal.sale.pending&&!modal.sale.cancelled&&!modal.sale.sourceNo&&<><button className="btn danger-outline" onClick={()=>open({kind:"confirm",title:"အရောင်းစာရင်း ပယ်ဖျက်ရန်",message:saleNo(modal.sale.number)+" ကို ပယ်ဖျက်မှာ သေချာပါသလား။ ရောင်းခဲ့သော ပစ္စည်းများကို လက်ကျန်သို့ ပြန်ထည့်ပေးပါမည်။",action:{type:"cancelSale",id:modal.sale.id},success:"အရောင်း ပယ်ဖျက်ပြီး လက်ကျန် ပြန်ထည့်ပြီးပါပြီ။"})}>အရောင်းပယ်ဖျက်ရန်</button><button className="btn primary" onClick={()=>edit(modal.sale)}><Pencil size={18}/> ပြင်ဆင်ရန်</button></>}<button className="btn secondary" onClick={close}>ပိတ်ရန်</button></div></>}
+   {modal.kind==="detail"&&<><Invoice sale={modal.sale} storeName={demo?"DEMO · "+storeName:storeName}/><div className="modal-footer"><button className="btn secondary" onClick={()=>window.print()}>Print / PDF</button>{!modal.sale.pending&&!modal.sale.cancelled&&!modal.sale.sourceNo&&<><button className="btn danger-outline" onClick={()=>open({kind:"confirm",title:"အရောင်းစာရင်း ပယ်ဖျက်ရန်",message:saleNo(modal.sale.number)+" ကို ပယ်ဖျက်မှာ သေချာပါသလား။ ရောင်းခဲ့သော ပစ္စည်းများကို လက်ကျန်သို့ ပြန်ထည့်ပေးပါမည်။",action:{type:"cancelSale",id:modal.sale.id},success:"အရောင်း ပယ်ဖျက်ပြီး လက်ကျန် ပြန်ထည့်ပြီးပါပြီ။"})}>အရောင်းပယ်ဖျက်ရန်</button><button className="btn primary" onClick={()=>edit(modal.sale)}><Pencil size={18}/> ပြင်ဆင်ရန်</button></>}<button className="btn secondary" onClick={close}>ပိတ်ရန်</button></div></>}
   </Modal>}
  </div>
 }

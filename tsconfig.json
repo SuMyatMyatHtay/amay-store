@@ -10,5 +10,5 @@
     "noEmit": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["src", "lib"]
+  "include": ["src", "lib", "demo/main.tsx", "demo/static-only.ts"]
 }

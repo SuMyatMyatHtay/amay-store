@@ -6,7 +6,15 @@ Built with React, TypeScript, Vite and Node.js. Use SQLite for local development
 
 ![Burmese sale invoice with three sample products, a 9,500 MMK total and 500 MMK in change](docs/sale-invoice.png)
 
-[Quick start](#quick-start) · [Accounts](#accounts) · [Offline sales](#offline-sales) · [Install the app](#install-the-app) · [Daily use](#daily-use) · [Spreadsheet imports](#spreadsheet-imports) · [Supabase](#supabase) · [Deployment](#deployment) · [Development](#development)
+[Try the demo](#try-the-demo) · [Quick start](#quick-start) · [Accounts](#accounts) · [Offline sales](#offline-sales) · [Install the app](#install-the-app) · [Daily use](#daily-use) · [Spreadsheet imports](#spreadsheet-imports) · [Supabase](#supabase) · [Deployment](#deployment) · [Development](#development)
+
+## Try the demo
+
+On the separate public demo site, choose **Try demo**. No credentials are required. Switch between the two sample stores, edit stock or enter a sale using product code **S01** in အမေ့ဆိုင်. The receipt is marked **DEMO**.
+
+Each visit runs in memory in the current tab. Demo records never reach the shop API, Supabase or the offline sales queue. **Exit demo** or reload to reset both stores. Use fictional data only. Any files you export remain on your device.
+
+For a local preview, run `npm ci`, `npm run build:demo` and `npx vite preview --config demo/vite.config.mjs`. Open the URL printed by Vite. The production app has its own sign-in screen.
 
 ## Quick start
 
@@ -172,6 +180,26 @@ Select `amay` for အမေ့ဆိုင် or `amay_second` for ငွေပ�
 The `catalog_items` view combines the three catalog tables for the app. When upgrading an older Supabase shop, back up the database and stop all app servers first. Startup migrates the old catalog rows and checks their contents before removing the redundant copies.
 
 ## Deployment
+
+### Separate the public demo from the shop
+
+Use two Vercel projects connected to the same GitHub repository and production branch (`master`). Keep the existing project and its domain for the live shop. Changing the live address can leave offline sales behind on the original origin.
+
+| Setting | Existing shop | New public demo |
+| --- | --- | --- |
+| Root Directory | Repository root | `demo` |
+| Framework | Vite | Other |
+| Environment variables | Production credentials only | None, including shared team secrets |
+| Build command | `npm run build` | `cd .. && npm run build:demo` |
+| Output Directory | `dist` | `dist` inside the demo root |
+| API | Shop and session functions | None |
+
+1. Push the updated source to GitHub when ready. A push to `master` can also redeploy the live shop.
+2. In [Vercel New Project](https://vercel.com/new), import the same repository again under a new name such as `amay-store-demo`. Select `demo` as the Root Directory and leave **Include files outside the root directory in the Build Step** enabled for the shared UI and lockfile.
+3. Leave command overrides off. [demo/vercel.json](demo/vercel.json) sets the install command (`cd .. && npm ci`), build command, output directory and security headers. Check the new project has no inherited shop secrets before deploying.
+4. Verify the demo opens with **Try demo**, has no functions and returns 404 for `/api/session` and `/api/shop`. Publish only the demo address in your portfolio. Check the original shop still requires sign-in.
+
+Separate projects isolate the demo. The live login page remains internet-accessible unless you configure additional [production access protection](https://vercel.com/docs/deployment-protection). Verify the protection covers the production domain and test staff access before enforcing it.
 
 ### Vercel via GitHub
 

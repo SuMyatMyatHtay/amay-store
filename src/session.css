@@ -14,3 +14,9 @@
 .login-card form .btn{min-height:46px;font-size:15px}
 .login-card .install-shop{margin:18px auto 0;background:transparent;border:0}
 .sidebar .sign-out{width:100%;padding:8px 0;color:white;overflow-wrap:anywhere;text-align:left}
+
+.demo-entry{margin-top:16px;padding-top:16px;border-top:1px solid #dbe9e2}
+.demo-entry button{width:100%;min-height:44px}
+.demo-entry small{display:block;color:#526964;margin-top:8px;line-height:1.5}
+.demo-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#fff4dc;border:1px solid #efcf90;color:#69460d;border-radius:10px;padding:9px 13px;margin-bottom:16px;font-size:14px}
+.demo-banner button{white-space:nowrap;min-height:36px}
