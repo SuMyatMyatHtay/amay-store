@@ -8,6 +8,11 @@ import {remember as storeGrant,savedGrant,forget,type Grant} from './offline';
 type Session=Grant|{authenticated:false};
 
 export default function ShopSession(){
+ const [selected,select]=useState(()=>localStorage.getItem('amay-owner-store')||'main');
+ function switchStore(id:string){
+  localStorage.setItem('amay-owner-store',id);
+  select(id);
+ }
  const [session,setSession]=useState<Session|null>(null);
  const [error,setError]=useState("");
  const [busy,setBusy]=useState(false);
@@ -64,10 +69,13 @@ export default function ShopSession(){
   }catch{setError("ဆာဗာနှင့် ချိတ်ဆက်၍မရပါ။ ထပ်ကြိုးစားပါ။")}
   finally{setBusy(false)}
  }
- if(session?.authenticated)return <>
+ if(session?.authenticated){
+ const active={...session,...session.stores?.find(store=>store.storeId===selected)};
+ return <>
   {error&&<div role="alert" className="error-banner">{error}</div>}
-  <Shop key={session.offlineKey} grant={session} username={session.username} logout={()=>submit()} expired={()=>{signedOut();setError("ပြန်လည်ဝင်ရောက်ပါ။")}}/>
+  <Shop key={active.offlineKey} grant={active} switchStore={switchStore} username={session.username} logout={()=>submit()} expired={()=>{signedOut();setError("ပြန်လည်ဝင်ရောက်ပါ။")}}/>
  </>;
+ }
  return <main className="login-page">
   <section className="login-card">
    <img src="/shop-180.png" width="66" height="66" alt=""/>

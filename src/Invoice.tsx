@@ -30,9 +30,9 @@ export function InvoiceFields({state,value:v,set}:{state:State;value:ReturnType<
 export function status(s:Sale){
  return s.pending?"Pending sync":s.cancelled?"Cancelled":s.paid==null?"Recorded":s.paid===s.total?"Paid":s.paid?"Part paid":"Unpaid";
 }
-export function Invoice({sale:s}:{sale:Sale}){
+export function Invoice({sale:s,storeName}:{sale:Sale;storeName:string}){
  return <article className="modal-body invoice">
- <header><div><small>အမေ့ဆိုင်</small><h2>Sale Invoice</h2></div><div><b>{receiptNo(s)}</b><br/>{displayDate(s.date)}</div></header>
+ <header><div><small>{storeName}</small><h2>Sale Invoice</h2></div><div><b>{receiptNo(s)}</b><br/>{displayDate(s.date)}</div></header>
  <div className="invoice-meta"><div><small>Customer</small><strong>{s.customer?.name??"Walk-in"}</strong> {s.customer?.phone}<div>{s.customer?.address}</div></div>
  <div><small>Payment · {status(s)}</small>{s.payment??"—"} {s.delivery&&" · To deliver"}</div>
  <div><small>Location</small>{s.location??"—"}<div>{s.salesperson}</div></div></div>

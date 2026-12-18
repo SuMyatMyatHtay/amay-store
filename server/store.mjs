@@ -11,7 +11,7 @@ const order = (collection, item, index) => {
   return index;
 };
 
-export function openStore(filename = './data/shop.sqlite') {
+export function openStore(filename = './data/shop.sqlite', second=false) {
   if (filename !== ':memory:') mkdirSync(dirname(resolve(filename)), {recursive:true});
   const db = new DatabaseSync(filename);
   db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;');
@@ -29,9 +29,11 @@ export function openStore(filename = './data/shop.sqlite') {
     }
     db.exec('CREATE TABLE IF NOT EXISTS offline_identity(id INTEGER PRIMARY KEY, key TEXT NOT NULL)');
     db.exec('INSERT OR IGNORE INTO offline_identity VALUES(1, lower(hex(randomblob(32))))');
+    db.exec('CREATE TABLE IF NOT EXISTS shop_login(id INTEGER PRIMARY KEY, verifier TEXT NOT NULL)');
     db.exec('CREATE TABLE IF NOT EXISTS web_sessions(key_hash TEXT PRIMARY KEY, expires INTEGER NOT NULL)');
     if (!db.prepare('SELECT id FROM shop_state WHERE id = 1').get()) {
       const state = initialState();
+      if(second)state.categories=[];
       db.prepare('INSERT INTO shop_state(id, revision, payload) VALUES(1, 0, ?)').run(counters(state));
       const insert = db.prepare('INSERT INTO shop_record(collection,id,payload,sort) VALUES(?,?,?,?)');
       state.categories.forEach((item,index) => insert.run('categories',item.id,JSON.stringify(item),index));
@@ -79,6 +81,11 @@ export function openStore(filename = './data/shop.sqlite') {
     startSession:(key,expires)=>transaction(()=>{
       db.prepare('DELETE FROM web_sessions WHERE expires<=?').run(Date.now());
       db.prepare('INSERT INTO web_sessions VALUES(?,?)').run(key,expires);
+    }),
+    verifier:()=>db.prepare('SELECT verifier FROM shop_login WHERE id=1').get()?.verifier,
+    setVerifier:value=>transaction(()=>{
+      db.prepare('INSERT OR REPLACE INTO shop_login VALUES(1,?)').run(value);
+      db.exec(second?'DELETE FROM web_sessions':"DELETE FROM web_sessions WHERE key_hash LIKE 'o:%'");
     }),
     offlineKey:()=>db.prepare('SELECT key FROM offline_identity WHERE id=1').get().key,
     sessionExpiry:key=>db.prepare('SELECT expires FROM web_sessions WHERE key_hash=? AND expires>?').get(key,Date.now())?.expires,

@@ -34,6 +34,16 @@ Amay Shop can open in its own window with a taskbar or Home Screen icon. Use a r
 
 The address `127.0.0.1` always refers to the device you're holding. It only works on a computer running the Node server. To use a laptop and iPad together, first [deploy the server over HTTPS](#deployment) and install from the same HTTPS address on both devices. Keep the database URL on the server.
 
+### Owner and store worker logins
+
+The original login uses SHOP_USER and SHOP_PASSWORD from your server environment. Keep these secrets out of Git. Its existing records remain in the amay schema. Ngwe Paday Thar uses the username **ngwepadaythar** and an independent amay_second schema in the same Supabase project. Each login sees only its own customers, inventory, sales, invoice sequence and device queue.
+
+Run **npm run setup:second** in a private terminal with the correct local .env before the first deployment. Enter a new password twice (12 to 256 characters). The command creates the second schema and saves only a salted scrypt verifier. Running it again resets that password and revokes that store's online sessions. The standalone SQL script alone sets up only the original schema. With local SQLite, configure a first-store password and use the same command to create the second database alongside the first.
+
+Run **npm run setup:owner** privately to create or reset the **shopowner** password. Use a unique password. This stores a salted scrypt hash in the original schema and revokes previous owner sessions. The two worker logins stay restricted to their respective stores.
+
+On the owner's personal device, sign in as **shopowner** and choose **Remember me** for up to 30 days. Use the sidebar store selector to change stores without entering another password. Open each store online first for offline access. The app remembers the last store. Never share the owner's session or browser profile with workers. Sync queued sales first. Use separate browser profiles or devices for simultaneous access. An offline device may retain access to previously cached data until its local grant expires or it reconnects.
+
 ### Offline sales
 
 Open the installed app online on each device and let the shop load. Choose **Remember me** on a trusted device to reopen offline while the session is valid. Use HTTPS or localhost and a current browser with site storage enabled.

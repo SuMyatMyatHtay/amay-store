@@ -1,10 +1,14 @@
 ﻿import {applyAction,type Snapshot,type Sale,type Line} from '../lib/shop';
 
-export type Grant={authenticated:boolean;username?:string|null;expires:number;offlineKey:string};
+type StoreAccess={storeId:string;storeName:string;offlineKey:string};
+export type Grant={stores?:StoreAccess[];storeId?:string;storeName?:string;authenticated:boolean;username?:string|null;expires:number;offlineKey:string};
 type Order={type:'sale';syncId:string;lines:Line[];[key:string]:unknown};
 export type Pending={action:Order;receipt:Sale;prices:number[];error?:string;acceptPrices?:boolean};
 type Book={base:Snapshot;queue:Pending[]};
 export type View={snapshot:Snapshot;queue:Pending[];offline:boolean};
+export function shopHeaders(grant:Grant):Record<string,string>{
+ return {'X-Shop-Id':grant.storeId??'main',...(grant.stores?{'X-Shop-Role':'owner'}:{})};
+}
 const grantKey='amay-offline-v1';
 export function forget(){
  for(const storage of [sessionStorage,localStorage])storage.removeItem(grantKey);
@@ -67,6 +71,7 @@ function projected(book:Book,offline:boolean):View{
 }
 
 export function ledger(grant:Grant){
+ const headers=shopHeaders(grant);
  const bytes=Uint8Array.from(grant.offlineKey.match(/../g)!,s=>parseInt(s,16));
  const key=crypto.subtle.importKey('raw',bytes,'AES-GCM',false,['encrypt','decrypt']);
  const scope=crypto.subtle.digest('SHA-256',bytes).then(hash=>Array.from(new Uint8Array(hash)).join('-'));
@@ -126,7 +131,7 @@ export function ledger(grant:Grant){
    let view=await cache();
    if(!navigator.onLine)return view?{...view,offline:true}:null;
    let reply;
-   try{reply=await request('/api/shop'+(view?'?revision='+view.snapshot.revision:''))}
+   try{reply=await request('/api/shop'+(view?'?revision='+view.snapshot.revision:''),{headers})}
    catch(e){if(e instanceof Expired)throw e;return view?{...view,offline:true}:null}
    if(!reply.response.ok)return view?{...view,offline:true}:null;
    if(reply.data.state)view=await cache(reply.data);
@@ -150,7 +155,7 @@ export function ledger(grant:Grant){
      }
      if(!reason){
       let result;
-      try{result=await request('/api/shop',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:base.revision,action:item.action})})}
+      try{result=await request('/api/shop',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({revision:base.revision,action:item.action})})}
       catch(e){if(e instanceof Expired)throw e;return cache(undefined,true)}
       const {data,response}=result;
       if(response.ok&&data.state){await cache(data);break}

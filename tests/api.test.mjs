@@ -1,3 +1,5 @@
+import {hashPassword,secondUser} from '../server/password.mjs';
+import {openStore} from '../server/store.mjs';
 ﻿import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
@@ -36,6 +38,7 @@ test('shop API commits category and product changes before reporting success',as
  const login=(password,remember=true)=>fetch(session,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'test',password,remember})});
  const signIn=await login('local-only-test-password');
  assert.equal(signIn.status,200);
+ const primary=await signIn.json();
  const raw=signIn.headers.get('set-cookie');
  assert.match(raw,/HttpOnly; SameSite=Strict; Max-Age=2592000/);
  const headers={cookie:raw.split(';')[0],'Content-Type':'application/json'};
@@ -91,6 +94,55 @@ test('shop API commits category and product changes before reporting success',as
  const saved=await send({type:'sale',lines:[{productId:p.id,qty:1,price:1500}],date:'2025-01-01',received:2000,payment:'Cash',note:''},400);
  assert.equal(saved,undefined);
  await send({type:'import',kind:'inventory',rows:[{Code:'C-2',Description:'New',SalePrice:'2000',Stock:'2'}]});
+ // Simulate separate devices and a stale tab using the other shop's cookie.
+ const branch=openStore(path+'.second.sqlite',true);
+ try{
+   const password='test-second-password';
+   branch.setVerifier(await hashPassword(password));
+   const login2=await fetch(session,{method:'POST',headers:{'Content-Type':'application/json'},
+     body:JSON.stringify({username:secondUser,password,remember:true})});
+   assert.equal(login2.status,200);
+   const grant=await login2.json();
+   assert.equal(grant.storeName,'Ngwe Paday Thar');
+   assert.notEqual(grant.offlineKey,primary.offlineKey);
+   const branchHeaders={...headers,cookie:login2.headers.get('set-cookie').split(';')[0],'x-shop-id':'second'};
+   assert.equal((await post(request,{'x-shop-id':'second'})).status,401);
+   assert.equal((await post(request,{...branchHeaders,'x-shop-id':'main'})).status,401);
+   assert.equal((await fetch(api,{headers:{cookie:branchHeaders.cookie}})).status,401);
+   assert.equal((await post(request,branchHeaders)).status,200);
+   assert.equal(branch.read().state.products.length,0);
+   assert.equal(branch.read().state.categories.length,1);
+   assert.equal(db.prepare('SELECT revision FROM shop_state').get().revision,revision);
+   const main=openStore(path);
+   try{
+     const ownerPassword='owner-only-test-password';
+     main.setVerifier(await hashPassword(ownerPassword));
+     const ownerLogin=await fetch(session,{method:'POST',headers:{'Content-Type':'application/json'},
+       body:JSON.stringify({username:'shopowner',password:ownerPassword,remember:true})});
+     assert.equal(ownerLogin.status,200);
+     const ownerGrant=await ownerLogin.json();
+     assert.deepEqual(ownerGrant.stores.map(s=>s.storeId),['main','second']);
+     assert.notEqual(ownerGrant.stores[0].offlineKey,primary.offlineKey);
+     assert.notEqual(ownerGrant.stores[1].offlineKey,grant.offlineKey);
+     assert.equal(grant.stores,undefined);
+     const ownerHeaders={cookie:ownerLogin.headers.get('set-cookie').split(';')[0],'x-shop-role':'owner'};
+     assert.deepEqual((await (await fetch(session,{headers:ownerHeaders})).json()).stores,ownerGrant.stores);
+     for(const id of ['main','second']){
+       const scoped={...ownerHeaders,'x-shop-id':id};
+       const response=await fetch(api,{headers:scoped});
+       assert.equal(response.status,200);
+       assert.equal((await response.json()).revision,id==='main'?revision:1);
+     }
+     assert.equal((await fetch(api,{headers:{...headers,'x-shop-role':'owner','x-shop-id':'second'}})).status,401);
+     assert.equal((await fetch(api,{headers:{...branchHeaders,'x-shop-role':'owner','x-shop-id':'main'}})).status,401);
+     main.setVerifier(await hashPassword('another-owner-password'));
+     assert.equal((await fetch(api,{headers:ownerHeaders})).status,401);
+     assert.equal((await fetch(api,{headers:branchHeaders})).status,200);
+   }finally{main.close()}
+   branch.setVerifier(await hashPassword('new-second-password'));
+   assert.equal((await fetch(api,{headers:branchHeaders})).status,401);
+   assert.equal((await fetch(api,{headers})).status,200);
+ }finally{branch.close()}
  const other=await login('local-only-test-password',false);
  assert.doesNotMatch(other.headers.get('set-cookie'),/Max-Age/);
  const second={cookie:other.headers.get('set-cookie').split(';')[0]};

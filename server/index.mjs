@@ -86,6 +86,12 @@ try {
 }
 try {
   store=process.env.SUPABASE_DB_URL ? await openPostgres(process.env.SUPABASE_DB_URL) : openStore(process.env.DATABASE_PATH || './data/shop.sqlite');
+  if(!process.env.SUPABASE_DB_URL){
+    const file=process.env.DATABASE_PATH || './data/shop.sqlite';
+    store.second=openStore(file===':memory:'?file:file+'.second.sqlite',true);
+    const close=store.close;
+    store.close=()=>{store.second.close();close()};
+  }
 } catch(error) {
   server.close();
   throw error;

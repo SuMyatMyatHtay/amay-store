@@ -186,3 +186,12 @@
 .sync-panel summary{cursor:pointer}
 .sync-panel details>div{border-top:1px solid #efd6b4;padding:8px 0}
 .sync-panel .danger-text{flex:1 1 180px}
+
+.store-choice{display:grid;gap:4px;margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid #3b5a54}
+.store-choice button{display:flex;align-items:center;gap:8px;padding:6px 9px;min-height:42px;background:transparent;border:0;border-radius:7px;color:inherit;font:inherit;font-size:14px;font-weight:600;text-align:left}
+.store-choice button:hover{background:#ffffff15}
+.store-choice button[aria-pressed=true]{background:#287e6d;color:white}
+.store-choice button span{margin-left:auto}
+.store-choice button:focus-visible{outline:2px solid #8edac7}
+.loading .store-choice{background:var(--sidebar);color:white;padding:8px;border-radius:10px}
+@media(pointer:coarse){.store-choice button{min-height:44px}}

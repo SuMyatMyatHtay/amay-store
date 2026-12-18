@@ -128,6 +128,13 @@ alter table amay.web_sessions enable row level security;
 alter table amay.login_limits enable row level security;
 revoke all on amay.web_sessions, amay.login_limits from public;
 
+-- Only salted password hashes. Never returned in shop snapshots.
+create table if not exists amay.shop_login (
+  singleton boolean primary key check(singleton), verifier text not null
+);
+alter table amay.shop_login enable row level security;
+revoke all on amay.shop_login from public;
+
 -- Device cache encryption material. Never included in exported shop data.
 alter table amay.shop add column if not exists offline_key text not null
   default replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
