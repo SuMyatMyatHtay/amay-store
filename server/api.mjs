@@ -62,7 +62,7 @@ export function createApi({username,password,requireLogin}){
       const branch=isSecond?store.second:store;
       const offlineKey=createHmac('sha256',await branch.offlineKey()).update('amay-device-v1:'+account).digest('hex');
       return {offlineKey,
-        storeId:isSecond?'second':'main',storeName:isSecond?'Ngwe Paday Thar':'အမေ့ဆိုင်'};
+        storeId:isSecond?'second':'main',storeName:isSecond?'ငွေပဒေသာ':'အမေ့ဆိုင်'};
     }
     async function session(isSecond,expires,isOwner){
       const selected=await grant(isSecond,expires,isOwner);

@@ -1,12 +1,12 @@
 # အမေ့ဆိုင် · Amay Shop Inventory
 
-A Burmese-language inventory and sales app for small retail shops in Myanmar. Enter a sale by product code or name, calculate change in Myanmar kyat (MMK), and print a receipt. Saving the invoice updates stock in the same transaction.
+A Burmese-language point-of-sale and inventory app for **အမေ့ဆိုင်** and **ငွေပဒေသာ**. Each store has its own catalog, stock, customers, invoices and offline sales queue. The owner can switch stores in the sidebar. Workers sign in to one store.
 
-Run locally with SQLite or connect the Node.js server to PostgreSQL on Supabase.
+Built with React, TypeScript, Vite and Node.js. Use SQLite for local development or Supabase PostgreSQL for shared access from Windows and iPad.
 
 ![Burmese sale invoice with three sample products, a 9,500 MMK total and 500 MMK in change](docs/sale-invoice.png)
 
-[Quick start](#quick-start) · [Install the app](#install-the-app) · [Daily use](#daily-use) · [Spreadsheet imports](#spreadsheet-imports) · [Supabase](#supabase) · [Deployment](#deployment) · [Development](#development)
+[Quick start](#quick-start) · [Accounts](#accounts) · [Offline sales](#offline-sales) · [Install the app](#install-the-app) · [Daily use](#daily-use) · [Spreadsheet imports](#spreadsheet-imports) · [Supabase](#supabase) · [Deployment](#deployment) · [Development](#development)
 
 ## Quick start
 
@@ -25,6 +25,36 @@ To try a sale, add a product under **ကုန်ပစ္စည်းမျာ�
 
 Press **Ctrl+C** to stop the server. Use `npm start` to reopen an existing build. After changing the interface, run `npm run dev` again to rebuild and start the server.
 
+## Accounts
+
+| Login | Access | Credential storage |
+| --- | --- | --- |
+| `SHOP_USER` | အမေ့ဆိုင် workers | Server environment, paired with `SHOP_PASSWORD` |
+| `ngwepadaythar` | ငွေပဒေသာ workers | Salted scrypt hash in `amay_second.shop_login` |
+| `shopowner` | Both stores | Salted scrypt hash in `amay.shop_login` |
+
+Each store has one shared worker account. The default first-store username `owner` only opens အမေ့ဆိုင်. Use `shopowner` for access to both. The API checks the session on every shop request. Supabase Auth accounts and browser API keys are unnecessary.
+
+### Configure both stores
+
+1. Copy `.env.example` to `.env` if you have no local configuration yet. Set `SHOP_USER` to a distinct worker username and `SHOP_PASSWORD` to a unique secret of at least 12 characters.
+2. Leave `SUPABASE_DB_URL` blank for SQLite. For shared hosting, follow [Supabase setup](#supabase) first. **Import existing SQLite data before running either setup command against a new Supabase project.**
+3. Run these commands privately from the repository root. Each prompts twice for a hidden password of 12–256 characters.
+
+```sh
+npm run setup:second
+npm run setup:owner
+npm run dev
+```
+
+Use different passwords for all three logins. Repeat a setup command only to reset that account's password and revoke its online sessions. Changing `SHOP_USER` or `SHOP_PASSWORD` invalidates all online sessions after restart or redeployment. Keep the first-store username stable because it also identifies that worker's offline cache.
+
+### Switch stores
+
+On a personal device, sign in as `shopowner` and choose **Remember me** for up to 30 days. Otherwise, a browser session cookie has a 12-hour server limit. Both store buttons appear above the connection status. The active store has a green background and a check mark. The app remembers the last selection. Sync pending sales before switching or signing out.
+
+Keep the owner's browser profile separate from workers. An offline device can retain cached access until the session expires or the device reconnects.
+
 ## Install the app
 
 Amay Shop can open in its own window with a taskbar or Home Screen icon. Use a regular browser window for installation.
@@ -34,17 +64,7 @@ Amay Shop can open in its own window with a taskbar or Home Screen icon. Use a r
 
 The address `127.0.0.1` always refers to the device you're holding. It only works on a computer running the Node server. To use a laptop and iPad together, first [deploy the server over HTTPS](#deployment) and install from the same HTTPS address on both devices. Keep the database URL on the server.
 
-### Owner and store worker logins
-
-The original login uses SHOP_USER and SHOP_PASSWORD from your server environment. Keep these secrets out of Git. Its existing records remain in the amay schema. Ngwe Paday Thar uses the username **ngwepadaythar** and an independent amay_second schema in the same Supabase project. Each login sees only its own customers, inventory, sales, invoice sequence and device queue.
-
-Run **npm run setup:second** in a private terminal with the correct local .env before the first deployment. Enter a new password twice (12 to 256 characters). The command creates the second schema and saves only a salted scrypt verifier. Running it again resets that password and revokes that store's online sessions. The standalone SQL script alone sets up only the original schema. With local SQLite, configure a first-store password and use the same command to create the second database alongside the first.
-
-Run **npm run setup:owner** privately to create or reset the **shopowner** password. Use a unique password. This stores a salted scrypt hash in the original schema and revokes previous owner sessions. The two worker logins stay restricted to their respective stores.
-
-On the owner's personal device, sign in as **shopowner** and choose **Remember me** for up to 30 days. Use the sidebar store selector to change stores without entering another password. Open each store online first for offline access. The app remembers the last store. Never share the owner's session or browser profile with workers. Sync queued sales first. Use separate browser profiles or devices for simultaneous access. An offline device may retain access to previously cached data until its local grant expires or it reconnects.
-
-### Offline sales
+## Offline sales
 
 Open the installed app online on each device and let the shop load. Choose **Remember me** on a trusted device to reopen offline while the session is valid. Use HTTPS or localhost and a current browser with site storage enabled.
 
@@ -52,7 +72,7 @@ During an outage you can browse cached stock, record new sales, calculate change
 
 Inventory changes, imports and changes to existing sales require a connection. Unsynced sales exist only in that browser profile. Do not clear site data, uninstall or switch site addresses before syncing. Browser storage can be evicted. The app stores an encrypted local copy and its access key on the device while signed in, so use a device passcode.
 
-For an existing hosted shop, run the updated supabase-setup.sql before deploying. Local npm start applies the migration automatically. Use npm run build for offline assets.
+Open **each store** online once on each device. The service worker caches application assets. IndexedDB holds the encrypted shop snapshot and pending sales for each account and store. If two devices sell the same stock offline, the server checks availability during sync. A unique sale ID prevents duplicate deductions when a request is retried.
 
 ## Daily use
 
@@ -115,7 +135,9 @@ SUPABASE_DB_URL=postgresql://postgres.PROJECT_REF:ENCODED_PASSWORD@POOLER_HOST:5
 
 ### Start a new shop
 
-Run `npm run dev`. The server uses [supabase-setup.sql](supabase-setup.sql) to create the private `amay` schema and its tables. Keep that file in the project root. The database role needs permission to create the schema and manage its objects.
+Run `npm run dev` with the connection string set. The standalone server applies [the schema](supabase-setup.sql) to both `amay` and `amay_second` using the configured database role. The role needs permission to create schemas and manage their objects. Stop the server and [configure the accounts](#configure-both-stores).
+
+Running the SQL file directly initializes only `amay`. Hosted functions expect both schemas to exist.
 
 ### Move an existing SQLite shop
 
@@ -124,15 +146,17 @@ Run `npm run dev`. The server uses [supabase-setup.sql](supabase-setup.sql) to c
 Stop the local server, back up SQLite, and check that `DATABASE_PATH` points to the correct file. Set `SUPABASE_DB_URL` and run
 
 ```sh
-node --env-file-if-exists=.env server/import.mjs
+node --env-file-if-exists=.env --experimental-strip-types server/import.mjs
 npm run dev
 ```
+
+The importer copies the first store’s business data only. It omits login credentials, local sessions and the second SQLite database. Back up both files and plan the second store transfer separately. Spreadsheet imports cover inventory and historical sales only.
 
 Compare product counts, stock balances and invoices with the original database. The SQLite file remains available as a backup. The two databases do not sync.
 
 ### Database structure
 
-In the Supabase Table Editor, select the **amay** schema.
+Select `amay` for အမေ့ဆိုင် or `amay_second` for ငွေပဒေသာ. With SQLite the corresponding files are `DATABASE_PATH` and `DATABASE_PATH` with `.second.sqlite` appended.
 
 | Table | Contents |
 | --- | --- |
@@ -141,6 +165,7 @@ In the Supabase Table Editor, select the **amay** schema.
 | `products` | Product codes, names, category links, units, prices, stock, reorder levels and archive status |
 | `records` | Customers, invoices with line items, and stock movements stored as JSONB |
 | `shop` | Product and invoice counters and the revision used to detect conflicting edits |
+| `shop_login` | Salted password verifier for the account listed under [Accounts](#accounts) |
 | `web_sessions` | Hashed session identifiers and expiration times |
 | `login_limits` | Sign-in attempt counts by hashed network address |
 
@@ -148,15 +173,9 @@ The `catalog_items` view combines the three catalog tables for the app. When upg
 
 ## Deployment
 
-### Shared shop sign-in
-
-The shop uses one username and password. Everyone with the shared credentials has full access. Supabase stores shop data and sessions. No Supabase Auth users or browser API keys are required.
-
-Select **Remember me** only on a trusted device. It keeps you signed in for up to 30 days. Otherwise the browser gets a session cookie with a 12-hour server limit. Signing out revokes that device's session. Changing the shop password invalidates existing sessions after restart or redeployment.
-
 ### Vercel via GitHub
 
-1. Start the updated app locally against Supabase once or run [supabase-setup.sql](supabase-setup.sql) in the Supabase SQL Editor. The hosted functions expect the tables to exist.
+1. Back up existing data and run the updated standalone server locally against the intended Supabase project once. Complete [account setup](#configure-both-stores) for any missing logins. Vercel skips schema initialization.
 2. Push the project including `api/`, `server/`, `lib/`, `public/`, `supabase-setup.sql` and `vercel.json`. Keep `.env` and `data/` private.
 3. [Import the GitHub repository into Vercel](https://vercel.com/new). Use the repository root, the Vite preset and Node.js 24.x. The build command is `npm run build` and the output directory is `dist`.
 4. Add `SUPABASE_DB_URL`, `SHOP_USER` and `SHOP_PASSWORD` as **Production** environment variables. Keep production secrets out of previews. Leave `HOST`, `PORT`, `PUBLIC_ORIGIN` and `TRUSTED_PROXY_IP` unset on Vercel.
@@ -174,7 +193,7 @@ Use a Node.js host with HTTPS. GitHub Pages cannot run the API. Install and buil
 | `PUBLIC_ORIGIN` | Unset | Exact external HTTPS origin without a trailing slash, such as `https://shop.example.com`. |
 | `TRUSTED_PROXY_IP` | Unset | IP address of the reverse proxy connecting to Node. Required when setting `PUBLIC_ORIGIN`. |
 | `PORT` | `3000` | Use the port assigned by the host. |
-| `SHOP_USER` | `owner` | Shared login name. |
+| `SHOP_USER` | `owner` | First-store worker username. |
 | `SHOP_PASSWORD` | Unset | Required for network access. Use a unique password of at least 12 characters. |
 | `DATABASE_PATH` | `./data/shop.sqlite` | SQLite file location. Use a persistent disk on a hosted server. |
 | `SUPABASE_DB_URL` | Unset | When set, the server uses PostgreSQL instead of SQLite. |
@@ -183,9 +202,9 @@ Use a Node.js host with HTTPS. GitHub Pages cannot run the API. Install and buil
 
 - For a self-hosted HTTPS reverse proxy, set `SHOP_PASSWORD`, `PUBLIC_ORIGIN` and `TRUSTED_PROXY_IP`. Preserve the public Host, overwrite X-Forwarded-Proto with https, and firewall the Node port from the public network.
 - The PostgreSQL store limits sign-in attempts to 10 per network address per minute. Configure per-client throttling at your reverse proxy too.
-- The Supabase setup requires PostgreSQL 15 or newer. It enables row-level security on all seven tables and denies direct browser access. The server connects as the schema owner, which bypasses row policies. Protect its database credentials and restrict database network access.
+- The Supabase setup requires PostgreSQL 15 or newer. It enables row-level security on the shop tables and denies direct browser access. The server connects as the schema owner, which bypasses row policies. Protect its database credentials and restrict database network access.
 - Keep `.env`, database files, backups and customer exports out of Git. Never expose the database URL through a `VITE_` variable.
-- For SQLite, stop the server before copying the database and any accompanying `-wal` and `-shm` files. For Supabase, configure database backups. Spreadsheet exports cover only part of the shop data.
+- For SQLite, stop the server before copying both database files and any accompanying `-wal` and `-shm` files. For Supabase, configure database backups. Spreadsheet exports cover only part of the shop data.
 - Active screens check for changes every 30 seconds and on focus. An open form or sale draft pauses automatic replacement. Review any conflicting edits before retrying.
 
 ## Development
@@ -195,6 +214,9 @@ The interface uses React, TypeScript and Vite. The Node.js server handles valida
 | Path | Responsibility |
 | --- | --- |
 | [src/](src/) | Screens, invoice printing and spreadsheet controls |
+| [src/offline.ts](src/offline.ts) | Device storage, pending receipts and synchronization |
+| [server/api.mjs](server/api.mjs) | Session checks, store authorization and shop requests |
+| [server/postgres.mjs](server/postgres.mjs) | Schema initialization and transactional PostgreSQL updates |
 | [lib/shop.ts](lib/shop.ts) | Stock, pricing, payment and invoice rules |
 | [lib/transfer.ts](lib/transfer.ts) | Import validation and invoice grouping |
 | [server/](server/) | HTTP API, SQLite and PostgreSQL storage, and database migration |
@@ -207,3 +229,12 @@ npm test
 npm run check
 npm run build
 ```
+
+### Manual checks before release
+
+Use a disposable SQLite database with test accounts. Keep production credentials out of the test environment.
+
+- Sign in as each worker. Confirm that the other store is inaccessible and the store buttons are hidden.
+- Sign in as the owner, switch stores and reload. Check the sidebar, receipt heading and last selected store.
+- Create a test product, disconnect, record a sale and reload. Reconnect and verify that stock decreases once and the temporary receipt receives a final invoice number.
+- Sell the same limited stock on another device before reconnecting. Confirm that the conflicting sale remains available for review.

@@ -103,7 +103,7 @@ test('shop API commits category and product changes before reporting success',as
      body:JSON.stringify({username:secondUser,password,remember:true})});
    assert.equal(login2.status,200);
    const grant=await login2.json();
-   assert.equal(grant.storeName,'Ngwe Paday Thar');
+   assert.equal(grant.storeName,'ငွေပဒေသာ');
    assert.notEqual(grant.offlineKey,primary.offlineKey);
    const branchHeaders={...headers,cookie:login2.headers.get('set-cookie').split(';')[0],'x-shop-id':'second'};
    assert.equal((await post(request,{'x-shop-id':'second'})).status,401);

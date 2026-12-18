@@ -1,9 +1,12 @@
 import {type Sale,type State,money,receiptNo,displayDate,saleTotal} from "../lib/shop";
 
+// Keep historical location values intact in storage.
+export const displayLocation=(value?:string)=>value==="Ngwe Paday Thar"?"ငွေပဒေသာ":value;
+
 export function draft(s?:Sale){
  return {customerId:s?.customer?.id??"",customerName:"",phone:"",address:"",
  payment:s?.payment??"Cash",paid:String(s?.received??s?.paid??""),
- discount:String(s?.discount??0),location:s?.location??"Main store",delivery:s?.delivery??false,
+ discount:String(s?.discount??0),location:displayLocation(s?.location)??"Main store",delivery:s?.delivery??false,
  salesperson:s?.salesperson??"",reference:s?.reference??""};
 }
 export function paymentAmount(v:ReturnType<typeof draft>,total:number){
@@ -35,7 +38,7 @@ export function Invoice({sale:s,storeName}:{sale:Sale;storeName:string}){
  <header><div><small>{storeName}</small><h2>Sale Invoice</h2></div><div><b>{receiptNo(s)}</b><br/>{displayDate(s.date)}</div></header>
  <div className="invoice-meta"><div><small>Customer</small><strong>{s.customer?.name??"Walk-in"}</strong> {s.customer?.phone}<div>{s.customer?.address}</div></div>
  <div><small>Payment · {status(s)}</small>{s.payment??"—"} {s.delivery&&" · To deliver"}</div>
- <div><small>Location</small>{s.location??"—"}<div>{s.salesperson}</div></div></div>
+ <div><small>Location</small>{displayLocation(s.location)??"—"}<div>{s.salesperson}</div></div></div>
  {s.pending&&<p className="offline-note">Saved on this device · Pending sync</p>}
  {s.syncId&&!s.pending&&<small>Ref · OFF-{s.syncId.slice(0,8).toUpperCase()}</small>}
  {s.sourceNo&&<p>Original invoice · {s.sourceNo}</p>}

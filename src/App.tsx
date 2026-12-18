@@ -24,8 +24,10 @@ function CategoryOptions({state,all=false}:{state:State;all?:boolean}){return <>
 function StockBadge({p}:{p:Product}){return <span className={'stock-badge '+(p.archived?"neutral":p.stock===0?"red":p.stock<=p.minimum?"amber":"green")}>{p.archived?"ပိတ်ထားသည်":p.stock===0?"ကုန်ပြီ":p.stock<=p.minimum?"လက်ကျန်နည်း":"လက်ကျန်ရှိ"}</span>}
 function Modal({title,onClose,children,wide=false}:{title:string;onClose:()=>void;children:ReactNode;wide?:boolean}){useEffect(()=>{const f=(e:KeyboardEvent)=>{if(e.key==="Escape")onClose()};document.addEventListener("keydown",f);return()=>document.removeEventListener("keydown",f)},[onClose]);return <div className="modal-overlay" onMouseDown={e=>{if(e.target===e.currentTarget)onClose()}}><section className={'modal '+(wide?"wide":"")} role="dialog" aria-modal="true" aria-label={title}><div className="modal-header"><h2>{title}</h2><button className="icon-button" onClick={onClose} aria-label="ပိတ်ရန်"><X size={23}/></button></div>{children}</section></div>}
 function Footer({busy,onClose,label="သိမ်းဆည်းရန်",danger=false}:{busy:boolean;onClose:()=>void;label?:string;danger?:boolean}){return <div className="modal-footer"><button type="button" className="btn secondary" disabled={busy} onClick={onClose}>မလုပ်တော့ပါ</button><button className={'btn '+(danger?"danger":"primary")} type="submit" disabled={busy}>{busy?"သိမ်းနေပါသည်…":label}</button></div>}
+const storeLabel=(id?:string)=>id==="second"?"ငွေပဒေသာ":"အမေ့ဆိုင်";
+
 export default function Shop({grant,username,logout,expired,switchStore}:{switchStore:(id:string)=>void;grant:Grant;username?:string|null;logout:()=>void;expired:()=>void}){
- const storeName=grant.storeName??"အမေ့ဆိုင်";
+ const storeName=storeLabel(grant.storeId);
  const newDraft=()=>({...draft(),location:grant.storeId==="second"?storeName:"Main store"});
  const [offline,setOffline]=useState(!navigator.onLine);
  useEffect(()=>{
@@ -153,7 +155,7 @@ export default function Shop({grant,username,logout,expired,switchStore}:{switch
  const selector=grant.stores&&<div className="store-choice" role="group" aria-label="Switch store">
   {grant.stores.map(store=><button type="button" key={store.storeId} disabled={busy}
    aria-pressed={store.storeId===grant.storeId} onClick={()=>chooseStore(store.storeId)}>
-   <Store size={17} aria-hidden="true"/>{store.storeName}
+   <Store size={17} aria-hidden="true"/>{storeLabel(store.storeId)}
    {store.storeId===grant.storeId&&<span aria-hidden="true">&#10003;</span>}
   </button>)}
  </div>;

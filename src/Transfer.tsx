@@ -2,14 +2,14 @@
 import Papa from "papaparse";
 import {columns,type Kind,type Row} from "../lib/transfer";
 import {applyAction,categoryLabel,saleNo,today,type State,type Product,type Sale} from "../lib/shop";
-import {status} from "./Invoice";
+import {displayLocation,status} from "./Invoice";
 
 type Cell=string|number;
 export function inventoryRows(state:State,items:Product[]):Cell[][]{
  return [columns.inventory,...items.map(p=>[p.code,p.name,categoryLabel(state,p.category),p.unit,p.cost,p.price,p.stock,p.minimum,Number(p.archived)])];
 }
 export function salesRows(items:Sale[]):Cell[][]{
- return [columns.sales,...items.flatMap(s=>s.lines.map(l=>[s.sourceNo||saleNo(s.number),s.date,l.code,l.name,l.qty,l.unit,l.price,s.customer?.name??"",s.customer?.phone??"",s.customer?.address??"",s.payment??"",s.discount??0,s.paid??"",status(s),s.note,s.location??"",s.salesperson??"",Number(!!s.delivery),s.reference??"",l.qty*l.price,s.total,s.received??""]))];
+ return [columns.sales,...items.flatMap(s=>s.lines.map(l=>[s.sourceNo||saleNo(s.number),s.date,l.code,l.name,l.qty,l.unit,l.price,s.customer?.name??"",s.customer?.phone??"",s.customer?.address??"",s.payment??"",s.discount??0,s.paid??"",status(s),s.note,displayLocation(s.location)??"",s.salesperson??"",Number(!!s.delivery),s.reference??"",l.qty*l.price,s.total,s.received??""]))];
 }
 async function download(data:Cell[][],name:string,excel:boolean){
  let blob:Blob;

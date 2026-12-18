@@ -11,7 +11,7 @@ if(!process.stdin.isTTY)throw Error('Run this command in an interactive terminal
 const input=createInterface({input:process.stdin,output:new Writable({write(chunk,encoding,done){done()}}),terminal:true,historySize:0});
 let verifier,password;
 try{
-  console.log((owner?'Both stores / '+ownerUser:'Ngwe Paday Thar / '+secondUser)+' / '+(SUPABASE_DB_URL?'Supabase':'SQLite'));
+  console.log((owner?'Both stores / '+ownerUser:'ငွေပဒေသာ / '+secondUser)+' / '+(SUPABASE_DB_URL?'Supabase':'SQLite'));
   console.log('Set or reset password (12 to 256 characters, hidden). This signs out existing sessions for this login.');
   password=await input.question('');
   console.log('Confirm password (hidden)');
@@ -24,5 +24,5 @@ const second=db.second??openStore((DATABASE_PATH||'./data/shop.sqlite')+'.second
 try{
   if(await verifyPassword(password,await (owner?second:db).verifier()))throw Error('Use different passwords for each account.');
   await (owner?db:second).setVerifier(verifier);
-  console.log(owner?'Owner login ready.':'Ngwe Paday Thar login ready.');
+  console.log(owner?'Owner login ready.':'ငွေပဒေသာ login ready.');
 }finally{if(!db.second)second.close();await db.close()}
